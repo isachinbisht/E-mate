@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "Tgr6-Ixq4QLOM5wamwPNZ"
+uri = "file://artifacts/mobile/assets/images/icon.png"
+type = "image"
+title = "emate app icon orb"
