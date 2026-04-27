@@ -1,5 +1,4 @@
 import { Feather } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -7,37 +6,51 @@ import { useColors } from "@/hooks/useColors";
 
 type Props = {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   icon: keyof typeof Feather.glyphMap;
-  gradient: [string, string];
+  bg: string;
+  fg?: string;
+  size?: "tall" | "short";
   onPress: () => void;
 };
 
-export function ActionCard({ title, subtitle, icon, gradient, onPress }: Props) {
+export function ActionCard({
+  title,
+  subtitle,
+  icon,
+  bg,
+  fg = "#0a0a0a",
+  size = "tall",
+  onPress,
+}: Props) {
   const colors = useColors();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }, styles.wrap]}>
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <LinearGradient
-          colors={[gradient[0] + "30", "transparent"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={styles.row}>
-          <LinearGradient
-            colors={gradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.iconWrap}
-          >
-            <Feather name={icon} size={22} color="#fff" />
-          </LinearGradient>
-          <Feather name="arrow-up-right" size={20} color={colors.mutedForeground} />
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [{ opacity: pressed ? 0.92 : 1, flex: 1 }]}
+    >
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: bg, minHeight: size === "tall" ? 170 : 110 },
+        ]}
+      >
+        <View style={styles.topRow}>
+          <View style={[styles.iconWrap, { backgroundColor: "rgba(0,0,0,0.12)" }]}>
+            <Feather name={icon} size={18} color={fg} />
+          </View>
+          <View style={[styles.arrowBadge, { backgroundColor: colors.background }]}>
+            <Feather name="arrow-up-right" size={14} color={colors.foreground} />
+          </View>
         </View>
-        <View style={{ marginTop: 18 }}>
-          <Text style={[styles.title, { color: colors.foreground }]}>{title}</Text>
-          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>{subtitle}</Text>
+
+        <View>
+          <Text style={[styles.title, { color: fg }]}>{title}</Text>
+          {subtitle ? (
+            <Text style={[styles.subtitle, { color: fg, opacity: 0.65 }]}>
+              {subtitle}
+            </Text>
+          ) : null}
         </View>
       </View>
     </Pressable>
@@ -45,38 +58,41 @@ export function ActionCard({ title, subtitle, icon, gradient, onPress }: Props) 
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    flex: 1,
-  },
   card: {
-    borderRadius: 24,
+    borderRadius: 28,
     padding: 18,
-    borderWidth: 1,
-    overflow: "hidden",
-    minHeight: 150,
     justifyContent: "space-between",
+    overflow: "hidden",
   },
-  row: {
+  topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
   iconWrap: {
-    width: 44,
-    height: 44,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  arrowBadge: {
+    width: 28,
+    height: 28,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   title: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 17,
-    letterSpacing: -0.2,
+    fontFamily: "Outfit_700Bold",
+    fontSize: 22,
+    letterSpacing: -0.6,
+    lineHeight: 26,
   },
   subtitle: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 13,
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
     marginTop: 4,
-    lineHeight: 18,
+    lineHeight: 16,
   },
 });

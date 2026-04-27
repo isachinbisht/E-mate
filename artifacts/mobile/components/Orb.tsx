@@ -12,34 +12,30 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-import { useColors } from "@/hooks/useColors";
-
 type Props = {
   size?: number;
   onPress?: () => void;
   glowColor?: string;
 };
 
-export function Orb({ size = 220, onPress, glowColor }: Props) {
-  const colors = useColors();
+export function Orb({ size = 240, onPress, glowColor = "#c5f44a" }: Props) {
   const float = useSharedValue(0);
   const rotate = useSharedValue(0);
   const press = useSharedValue(1);
   const ring1 = useSharedValue(0);
   const ring2 = useSharedValue(0);
-  const ring3 = useSharedValue(0);
 
   useEffect(() => {
     float.value = withRepeat(
       withSequence(
-        withTiming(1, { duration: 2400, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0, { duration: 2400, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 2800, easing: Easing.inOut(Easing.ease) }),
       ),
       -1,
       false,
     );
     rotate.value = withRepeat(
-      withTiming(1, { duration: 16000, easing: Easing.linear }),
+      withTiming(1, { duration: 18000, easing: Easing.linear }),
       -1,
       false,
     );
@@ -47,132 +43,211 @@ export function Orb({ size = 220, onPress, glowColor }: Props) {
       val.value = withRepeat(
         withSequence(
           withTiming(0, { duration: delay }),
-          withTiming(1, { duration: 2800, easing: Easing.out(Easing.ease) }),
+          withTiming(1, { duration: 3200, easing: Easing.out(Easing.ease) }),
         ),
         -1,
         false,
       );
     };
     startRing(ring1, 0);
-    startRing(ring2, 900);
-    startRing(ring3, 1800);
+    startRing(ring2, 1400);
     return () => {
       cancelAnimation(float);
       cancelAnimation(rotate);
       cancelAnimation(ring1);
       cancelAnimation(ring2);
-      cancelAnimation(ring3);
     };
-  }, [float, rotate, ring1, ring2, ring3]);
+  }, [float, rotate, ring1, ring2]);
 
   const orbStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: -8 + float.value * -16 },
+      { translateY: -10 + float.value * -16 },
       { scale: press.value },
-      { rotate: `${rotate.value * 360}deg` },
     ],
   }));
 
+  const innerSwirl = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotate.value * 360}deg` }],
+  }));
+
   const ring1Style = useAnimatedStyle(() => ({
-    opacity: 0.55 * (1 - ring1.value),
-    transform: [{ scale: 0.85 + ring1.value * 0.9 }],
+    opacity: 0.45 * (1 - ring1.value),
+    transform: [{ scale: 0.85 + ring1.value * 0.7 }],
   }));
   const ring2Style = useAnimatedStyle(() => ({
-    opacity: 0.55 * (1 - ring2.value),
-    transform: [{ scale: 0.85 + ring2.value * 0.9 }],
-  }));
-  const ring3Style = useAnimatedStyle(() => ({
-    opacity: 0.55 * (1 - ring3.value),
-    transform: [{ scale: 0.85 + ring3.value * 0.9 }],
+    opacity: 0.45 * (1 - ring2.value),
+    transform: [{ scale: 0.85 + ring2.value * 0.7 }],
   }));
 
   const handlePressIn = () => {
-    press.value = withSpring(0.95, { damping: 12 });
+    press.value = withSpring(0.96, { damping: 12 });
   };
   const handlePressOut = () => {
     press.value = withSpring(1, { damping: 8, stiffness: 120 });
   };
-
-  const ringColor = glowColor ?? colors.primary;
 
   return (
     <Pressable
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       onPress={onPress}
-      style={[styles.wrap, { width: size * 1.8, height: size * 1.8 }]}
+      style={[styles.wrap, { width: size * 1.5, height: size * 1.5 }]}
     >
+      {/* glow */}
+      <View
+        style={[
+          styles.glow,
+          {
+            width: size * 1.4,
+            height: size * 1.4,
+            borderRadius: size,
+            backgroundColor: glowColor,
+            opacity: 0.12,
+          },
+        ]}
+      />
       <Animated.View
         style={[
           styles.ring,
-          { width: size * 1.6, height: size * 1.6, borderColor: ringColor, borderRadius: size },
+          {
+            width: size * 1.3,
+            height: size * 1.3,
+            borderColor: glowColor,
+            borderRadius: size,
+          },
           ring1Style,
         ]}
       />
       <Animated.View
         style={[
           styles.ring,
-          { width: size * 1.4, height: size * 1.4, borderColor: ringColor, borderRadius: size },
+          {
+            width: size * 1.15,
+            height: size * 1.15,
+            borderColor: glowColor,
+            borderRadius: size,
+          },
           ring2Style,
         ]}
       />
-      <Animated.View
-        style={[
-          styles.ring,
-          { width: size * 1.15, height: size * 1.15, borderColor: ringColor, borderRadius: size },
-          ring3Style,
-        ]}
-      />
 
-      <View
-        style={[
-          styles.glow,
-          {
-            width: size * 1.3,
-            height: size * 1.3,
-            borderRadius: size,
-            backgroundColor: ringColor,
-            opacity: 0.18,
-          },
-        ]}
-      />
+      <Animated.View style={[styles.orbWrap, { width: size, height: size, borderRadius: size / 2 }, orbStyle]}>
+        {/* base dark sphere */}
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            { borderRadius: size / 2, backgroundColor: "#0a0a14" },
+          ]}
+        />
 
-      <Animated.View style={[styles.orbWrap, { width: size, height: size }, orbStyle]}>
+        {/* iridescent inner swirl */}
+        <Animated.View style={[StyleSheet.absoluteFill, innerSwirl]}>
+          <LinearGradient
+            colors={["#1e1330", "#3b2566", "#7c3aed", "#1e3a8a", "#0a0a14"]}
+            start={{ x: 0.1, y: 0.1 }}
+            end={{ x: 0.9, y: 0.95 }}
+            style={[StyleSheet.absoluteFill, { borderRadius: size / 2 }]}
+          />
+          <LinearGradient
+            colors={["transparent", "#06b6d480", "#ec489960", "transparent"]}
+            start={{ x: 0, y: 0.3 }}
+            end={{ x: 1, y: 0.7 }}
+            style={[StyleSheet.absoluteFill, { borderRadius: size / 2 }]}
+          />
+          <View
+            style={{
+              position: "absolute",
+              top: size * 0.18,
+              left: size * 0.22,
+              width: size * 0.45,
+              height: size * 0.35,
+              borderRadius: size * 0.25,
+              backgroundColor: "#3b82f6",
+              opacity: 0.55,
+            }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              bottom: size * 0.15,
+              right: size * 0.18,
+              width: size * 0.32,
+              height: size * 0.28,
+              borderRadius: size * 0.2,
+              backgroundColor: "#ec4899",
+              opacity: 0.5,
+            }}
+          />
+        </Animated.View>
+
+        {/* edge dark vignette via radial-ish gradient overlay */}
         <LinearGradient
-          colors={[colors.iris3, colors.iris1, colors.iris2, colors.iris4]}
-          start={{ x: 0, y: 0 }}
+          colors={["transparent", "transparent", "rgba(0,0,0,0.55)"]}
+          start={{ x: 0.5, y: 0.5 }}
           end={{ x: 1, y: 1 }}
           style={[StyleSheet.absoluteFill, { borderRadius: size / 2 }]}
         />
         <LinearGradient
-          colors={["rgba(255,255,255,0.55)", "rgba(255,255,255,0)"]}
-          start={{ x: 0.2, y: 0.1 }}
-          end={{ x: 0.6, y: 0.6 }}
+          colors={["transparent", "transparent", "rgba(0,0,0,0.55)"]}
+          start={{ x: 0.5, y: 0.5 }}
+          end={{ x: 0, y: 1 }}
           style={[StyleSheet.absoluteFill, { borderRadius: size / 2 }]}
         />
+
+        {/* glossy top highlight */}
         <View
           style={{
             position: "absolute",
-            top: size * 0.12,
+            top: size * 0.08,
             left: size * 0.18,
-            width: size * 0.28,
-            height: size * 0.18,
-            borderRadius: size * 0.18,
-            backgroundColor: "rgba(255,255,255,0.65)",
+            width: size * 0.55,
+            height: size * 0.22,
+            borderRadius: size * 0.22,
+            backgroundColor: "rgba(255,255,255,0.85)",
             opacity: 0.85,
-            transform: [{ rotate: "-25deg" }],
+            transform: [{ rotate: "-22deg" }],
           }}
         />
         <View
           style={{
             position: "absolute",
+            top: size * 0.06,
+            left: size * 0.24,
+            width: size * 0.35,
+            height: size * 0.1,
+            borderRadius: size * 0.1,
+            backgroundColor: "#ffffff",
+            opacity: 0.95,
+            transform: [{ rotate: "-22deg" }],
+          }}
+        />
+
+        {/* small bottom-right reflection */}
+        <View
+          style={{
+            position: "absolute",
             bottom: size * 0.18,
-            right: size * 0.22,
-            width: size * 0.12,
+            right: size * 0.24,
+            width: size * 0.18,
             height: size * 0.08,
             borderRadius: size * 0.08,
-            backgroundColor: "rgba(255,255,255,0.4)",
+            backgroundColor: "rgba(255,255,255,0.55)",
             transform: [{ rotate: "20deg" }],
+          }}
+        />
+
+        {/* outer rim highlight */}
+        <View
+          style={{
+            position: "absolute",
+            inset: 0 as any,
+            borderRadius: size / 2,
+            borderWidth: 1.5,
+            borderColor: "rgba(255,255,255,0.18)",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
           }}
         />
       </Animated.View>
@@ -187,7 +262,7 @@ const styles = StyleSheet.create({
   },
   ring: {
     position: "absolute",
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
   glow: {
     position: "absolute",
@@ -196,9 +271,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    shadowColor: "#a855f7",
-    shadowOpacity: 0.8,
-    shadowRadius: 30,
+    shadowColor: "#7c3aed",
+    shadowOpacity: 0.7,
+    shadowRadius: 40,
     shadowOffset: { width: 0, height: 0 },
   },
 });

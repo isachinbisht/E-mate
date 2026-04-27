@@ -138,29 +138,15 @@ export default function AskScreen() {
               multiline
               onSubmitEditing={() => send()}
             />
-            {text.trim().length > 0 ? (
-              <Pressable onPress={() => send()}>
-                <LinearGradient
-                  colors={[colors.iris3, colors.iris1, colors.iris2]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.sendBtn}
-                >
-                  <Feather name="arrow-up" size={20} color="#fff" />
-                </LinearGradient>
-              </Pressable>
-            ) : (
-              <Pressable>
-                <LinearGradient
-                  colors={[colors.iris3, colors.iris1, colors.iris2]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.sendBtn}
-                >
-                  <Feather name="mic" size={20} color="#fff" />
-                </LinearGradient>
-              </Pressable>
-            )}
+            <Pressable onPress={() => send()}>
+              <View style={[styles.sendBtn, { backgroundColor: colors.lime }]}>
+                <Feather
+                  name={text.trim().length > 0 ? "arrow-up" : "mic"}
+                  size={20}
+                  color="#0a0a0a"
+                />
+              </View>
+            </Pressable>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -173,14 +159,9 @@ function Bubble({ msg }: { msg: SampleMessage }) {
   if (msg.role === "user") {
     return (
       <View style={[styles.row, { justifyContent: "flex-end" }]}>
-        <LinearGradient
-          colors={[colors.iris1, colors.iris4]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.bubble, styles.userBubble]}
-        >
-          <Text style={[styles.bubbleText, { color: "#fff" }]}>{msg.text}</Text>
-        </LinearGradient>
+        <View style={[styles.bubble, styles.userBubble, { backgroundColor: colors.lime }]}>
+          <Text style={[styles.bubbleText, { color: "#0a0a0a" }]}>{msg.text}</Text>
+        </View>
       </View>
     );
   }
@@ -285,10 +266,10 @@ const styles = StyleSheet.create({
   sendBtn: {
     width: 38,
     height: 38,
-    borderRadius: 12,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#a855f7",
+    shadowColor: "#c5f44a",
     shadowOpacity: 0.6,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 0 },
