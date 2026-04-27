@@ -1,4 +1,4 @@
-const palette = {
+const dark = {
   background: "#000000",
   foreground: "#ffffff",
   card: "#0d0d0f",
@@ -33,9 +33,44 @@ const palette = {
   electricBlue: "#3b82f6",
 };
 
+const light = {
+  background: "#fafafa",
+  foreground: "#0a0a0a",
+  card: "#ffffff",
+  cardForeground: "#0a0a0a",
+  primary: "#7cc41a",
+  primaryForeground: "#0a0a0a",
+  secondary: "#f1f1f3",
+  secondaryForeground: "#0a0a0a",
+  muted: "#f1f1f3",
+  mutedForeground: "#6b6b70",
+  accent: "#c5f44a",
+  accentForeground: "#0a0a0a",
+  destructive: "#ef4444",
+  destructiveForeground: "#ffffff",
+  border: "#e5e5e7",
+  input: "#e5e5e7",
+  text: "#0a0a0a",
+  tint: "#7cc41a",
+
+  // Brand accents (kept consistent across themes)
+  lime: "#c5f44a",
+  limeDeep: "#a3d420",
+  lavender: "#c8b6ff",
+  pink: "#fcd5ce",
+  rose: "#fbb1bd",
+  amber: "#fbbf24",
+  iris1: "#a855f7",
+  iris2: "#06b6d4",
+  iris3: "#ec4899",
+  iris4: "#3b82f6",
+  magenta: "#ec4899",
+  electricBlue: "#3b82f6",
+};
+
 const colors = {
-  light: palette,
-  dark: palette,
+  light,
+  dark,
   radius: 28,
 };
 

@@ -23,7 +23,9 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ModeProvider } from "@/context/ModeContext";
+import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 import { UserProvider, useUser } from "@/context/UserContext";
+import { useColors } from "@/hooks/useColors";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -50,21 +52,26 @@ function AuthGate() {
 }
 
 function RootLayoutNav() {
+  const colors = useColors();
+  const { resolved } = useTheme();
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: "#000000" },
-        animation: "fade",
-      }}
-    >
-      <Stack.Screen name="login" />
-      <Stack.Screen name="onboarding" />
-      <Stack.Screen name="index" />
-      <Stack.Screen name="paper" />
-      <Stack.Screen name="notes" />
-      <Stack.Screen name="ask" />
-    </Stack>
+    <>
+      <StatusBar style={resolved === "light" ? "dark" : "light"} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.background },
+          animation: "fade",
+        }}
+      >
+        <Stack.Screen name="login" />
+        <Stack.Screen name="onboarding" />
+        <Stack.Screen name="index" />
+        <Stack.Screen name="paper" />
+        <Stack.Screen name="notes" />
+        <Stack.Screen name="ask" />
+      </Stack>
+    </>
   );
 }
 
@@ -93,15 +100,16 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
-          <GestureHandlerRootView style={{ backgroundColor: "#000000", flex: 1 }}>
+          <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
-              <UserProvider>
-                <ModeProvider>
-                  <StatusBar style="light" />
-                  <AuthGate />
-                  <RootLayoutNav />
-                </ModeProvider>
-              </UserProvider>
+              <ThemeProvider>
+                <UserProvider>
+                  <ModeProvider>
+                    <AuthGate />
+                    <RootLayoutNav />
+                  </ModeProvider>
+                </UserProvider>
+              </ThemeProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>
         </QueryClientProvider>

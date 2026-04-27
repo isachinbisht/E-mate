@@ -1,9 +1,19 @@
 import { Feather } from "@expo/vector-icons";
-import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
-import React, { useState } from "react";
+import { router } from "expo-router";
+import React, { useEffect, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import Animated, { FadeIn } from "react-native-reanimated";
+import Animated, {
+  Easing,
+  FadeIn,
+  interpolateColor,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ActionCard } from "@/components/ActionCard";
@@ -13,8 +23,15 @@ import { NoiseOverlay } from "@/components/NoiseOverlay";
 import { Orb } from "@/components/Orb";
 import { MODES } from "@/constants/data";
 import { useMode } from "@/context/ModeContext";
+import { useTheme } from "@/context/ThemeContext";
 import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
+
+const MODE_COLORS = {
+  easy: { primary: "#22c55e", secondary: "#84cc16" },
+  medium: { primary: "#fbbf24", secondary: "#f59e0b" },
+  hard: { primary: "#ef4444", secondary: "#dc2626" },
+} as const;
 
 const ORB_QUERIES_BY_TRACK: Record<string, string[]> = {
   jee: [
@@ -61,14 +78,77 @@ const ORB_QUERIES_BY_TRACK: Record<string, string[]> = {
   ],
 };
 
+const MODE_INDEX = { easy: 0, medium: 1, hard: 2 } as const;
+
 export default function Home() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { mode, setMode } = useMode();
   const { user, isGuest, signOut } = useUser();
-  const [view, setView] = useState<"orb" | "menu">("orb");
+  const { resolved, toggle: toggleTheme } = useTheme();
+  const [view, setView] = useState<"orb" | "menu">("menu");
   const [queryIdx, setQueryIdx] = useState(0);
   const activeMeta = MODES.find((m) => m.id === mode) ?? MODES[1]!;
+
+  // animated mode color
+  const modeIdx = useSharedValue(MODE_INDEX[mode]);
+  const pulse = useSharedValue(0);
+
+  useEffect(() => {
+    modeIdx.value = withTiming(MODE_INDEX[mode], {
+      duration: 600,
+      easing: Easing.inOut(Easing.cubic),
+    });
+    pulse.value = withSequence(
+      withTiming(1, { duration: 220, easing: Easing.out(Easing.quad) }),
+      withTiming(0.55, { duration: 1600, easing: Easing.inOut(Easing.quad) }),
+    );
+  }, [mode, modeIdx, pulse]);
+
+  useEffect(() => {
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(0.75, { duration: 2200, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0.5, { duration: 2200, easing: Easing.inOut(Easing.sin) }),
+      ),
+      -1,
+      true,
+    );
+  }, [pulse]);
+
+  const primaryColor = useDerivedValue(() =>
+    interpolateColor(
+      modeIdx.value,
+      [0, 1, 2],
+      [MODE_COLORS.easy.primary, MODE_COLORS.medium.primary, MODE_COLORS.hard.primary],
+    ),
+  );
+  const secondaryColor = useDerivedValue(() =>
+    interpolateColor(
+      modeIdx.value,
+      [0, 1, 2],
+      [MODE_COLORS.easy.secondary, MODE_COLORS.medium.secondary, MODE_COLORS.hard.secondary],
+    ),
+  );
+
+  const glowAnimStyle = useAnimatedStyle(() => ({
+    opacity: 0.18 + pulse.value * 0.32,
+    transform: [{ scale: 0.85 + pulse.value * 0.25 }],
+    backgroundColor: primaryColor.value,
+  }));
+  const glowAnimStyle2 = useAnimatedStyle(() => ({
+    opacity: 0.1 + pulse.value * 0.2,
+    transform: [{ scale: 0.7 + pulse.value * 0.15 }],
+    backgroundColor: secondaryColor.value,
+  }));
+  const ringAnimStyle = useAnimatedStyle(() => ({
+    borderColor: primaryColor.value,
+    opacity: 0.15 + pulse.value * 0.2,
+  }));
+  const tintWashStyle = useAnimatedStyle(() => ({
+    backgroundColor: secondaryColor.value,
+    opacity: 0.05 + pulse.value * 0.05,
+  }));
 
   const queries = ORB_QUERIES_BY_TRACK[user?.track ?? "default"] ?? ORB_QUERIES_BY_TRACK.default!;
   const firstName = user?.name?.split(" ")[0] ?? "friend";
@@ -89,11 +169,32 @@ export default function Home() {
     router.push("/paper");
   };
 
+  const handleModeChange = (m: typeof mode) => {
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setMode(m);
+  };
+
+  const handleThemeToggle = () => {
+    if (Platform.OS !== "web") Haptics.selectionAsync();
+    toggleTheme();
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <NoiseOverlay density={140} opacity={0.04} />
+      <NoiseOverlay density={140} opacity={resolved === "light" ? 0.025 : 0.04} />
 
-      <View pointerEvents="none" style={styles.contoursWrap}>
+      {/* Animated mode glow background */}
+      <View pointerEvents="none" style={styles.glowWrap}>
+        <Animated.View style={[StyleSheet.absoluteFill, tintWashStyle]} />
+        <Animated.View style={[styles.glowOrbBig, glowAnimStyle2]} />
+        <Animated.View style={[styles.glowOrb, glowAnimStyle]} />
+        <Animated.View style={[styles.glowRing, ringAnimStyle]} />
+      </View>
+
+      <View
+        pointerEvents="none"
+        style={[styles.contoursWrap, { opacity: resolved === "light" ? 0.5 : 1 }]}
+      >
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <View
             key={i}
@@ -104,6 +205,7 @@ export default function Home() {
                 height: 220 + i * 50,
                 borderRadius: 200 + i * 40,
                 opacity: 0.05 + i * 0.005,
+                borderColor: colors.foreground,
               },
             ]}
           />
@@ -141,7 +243,7 @@ export default function Home() {
 
           <View style={styles.modeHintRow}>
             {MODES.map((m) => (
-              <Pressable key={m.id} onPress={() => setMode(m.id)}>
+              <Pressable key={m.id} onPress={() => handleModeChange(m.id)}>
                 <View
                   style={[
                     styles.modeHintDot,
@@ -190,6 +292,19 @@ export default function Home() {
                 <Feather name="grid" size={18} color={colors.foreground} />
               </Pressable>
               <View style={styles.streakWrap}>
+                <Pressable
+                  onPress={handleThemeToggle}
+                  style={[
+                    styles.iconBtn,
+                    { backgroundColor: colors.card, borderColor: colors.border, paddingHorizontal: 0, width: 44 },
+                  ]}
+                >
+                  <Feather
+                    name={resolved === "dark" ? "sun" : "moon"}
+                    size={18}
+                    color={colors.foreground}
+                  />
+                </Pressable>
                 <View
                   style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
                 >
@@ -231,7 +346,7 @@ export default function Home() {
                   key={m.id}
                   mode={m}
                   active={mode === m.id}
-                  onPress={() => setMode(m.id)}
+                  onPress={() => handleModeChange(m.id)}
                 />
               ))}
             </View>
@@ -341,6 +456,38 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  glowWrap: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  glowOrb: {
+    position: "absolute",
+    width: 360,
+    height: 360,
+    borderRadius: 180,
+    top: "32%",
+  },
+  glowOrbBig: {
+    position: "absolute",
+    width: 520,
+    height: 520,
+    borderRadius: 260,
+    top: "20%",
+  },
+  glowRing: {
+    position: "absolute",
+    width: 460,
+    height: 460,
+    borderRadius: 230,
+    borderWidth: 1.5,
+    top: "28%",
+  },
   contoursWrap: {
     position: "absolute",
     top: -160,
@@ -351,7 +498,6 @@ const styles = StyleSheet.create({
   contour: {
     position: "absolute",
     borderWidth: 1,
-    borderColor: "#ffffff",
   },
   topPillRow: { alignItems: "center", marginTop: 6 },
   pill: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 16 },
