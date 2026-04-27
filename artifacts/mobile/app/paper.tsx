@@ -1,7 +1,8 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import React, { useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import React, { useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 
@@ -10,22 +11,41 @@ import { ModePill } from "@/components/ModePill";
 import { NoiseOverlay } from "@/components/NoiseOverlay";
 import { DURATIONS, MODES, SUBJECTS, generateQuestions } from "@/constants/data";
 import { useMode } from "@/context/ModeContext";
+import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
+import { userSubjectIds } from "@/lib/personalization";
 
 export default function PaperScreen() {
   const colors = useColors();
   const { mode, setMode } = useMode();
-  const [subjectId, setSubjectId] = useState<string>(SUBJECTS[0]!.id);
+  const { user, isGuest } = useUser();
+  const params = useLocalSearchParams<{ promptUpgrade?: string }>();
+
+  const visibleSubjects = useMemo(() => {
+    const ids = userSubjectIds(user);
+    if (!ids.length) return SUBJECTS;
+    const filtered = SUBJECTS.filter((s) => ids.includes(s.id));
+    return filtered.length ? filtered : SUBJECTS;
+  }, [user]);
+
+  const [subjectId, setSubjectId] = useState<string>(visibleSubjects[0]!.id);
   const [duration, setDuration] = useState<number>(60);
   const [generated, setGenerated] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [showLock, setShowLock] = useState(params?.promptUpgrade === "1");
 
-  const subject = SUBJECTS.find((s) => s.id === subjectId)!;
+  const subject = SUBJECTS.find((s) => s.id === subjectId) ?? SUBJECTS[0]!;
   const modeMeta = MODES.find((m) => m.id === mode)!;
-  const questions = generated ? generateQuestions(subjectId, mode, duration) : [];
+  const hardLocked = isGuest && mode === "hard";
+  const questions = generated && !hardLocked ? generateQuestions(subjectId, mode, duration) : [];
   const totalMarks = questions.reduce((sum, q) => sum + q.marks, 0);
 
   const handleGenerate = () => {
+    if (hardLocked) {
+      setShowLock(true);
+      if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      return;
+    }
     if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setGenerated(false);
     setGenerating(true);
@@ -58,7 +78,7 @@ export default function PaperScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 8, paddingRight: 16 }}
         >
-          {SUBJECTS.map((s) => {
+          {visibleSubjects.map((s) => {
             const active = subjectId === s.id;
             return (
               <Pressable
@@ -143,6 +163,47 @@ export default function PaperScreen() {
             />
           ))}
         </View>
+
+        {hardLocked && showLock ? (
+          <Animated.View
+            entering={FadeIn.duration(300)}
+            style={[
+              styles.lockCard,
+              { backgroundColor: colors.card, borderColor: colors.lime },
+            ]}
+          >
+            <View style={[styles.lockIcon, { backgroundColor: colors.lime }]}>
+              <Feather name="lock" size={18} color="#0a0a0a" />
+            </View>
+            <Text style={[styles.lockTitle, { color: colors.foreground }]}>
+              Hard mode papers are premium 💀
+            </Text>
+            <Text style={[styles.lockSub, { color: colors.mutedForeground }]}>
+              PYQ-tagged JEE/NEET/UPSC papers, full timed mode and saved attempts
+              are unlocked when you sign in. Easy and Medium are free.
+            </Text>
+            <View style={styles.lockBtnRow}>
+              <Pressable
+                onPress={() => {
+                  setMode("medium");
+                  setShowLock(false);
+                }}
+                style={[styles.lockBtnGhost, { borderColor: colors.border }]}
+              >
+                <Text style={[styles.lockBtnGhostText, { color: colors.foreground }]}>
+                  Try Medium instead
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push("/login")}
+                style={[styles.lockBtnPrimary, { backgroundColor: colors.lime }]}
+              >
+                <Text style={styles.lockBtnPrimaryText}>Sign in to unlock</Text>
+                <Feather name="arrow-right" size={14} color="#0a0a0a" />
+              </Pressable>
+            </View>
+          </Animated.View>
+        ) : null}
 
         {/* generate */}
         <Pressable onPress={handleGenerate} style={{ marginTop: 24 }}>
@@ -436,5 +497,61 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: "center",
     lineHeight: 19,
+  },
+  lockCard: {
+    marginTop: 22,
+    padding: 18,
+    borderRadius: 22,
+    borderWidth: 1,
+  },
+  lockIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 10,
+  },
+  lockTitle: {
+    fontFamily: "Outfit_700Bold",
+    fontSize: 18,
+    letterSpacing: -0.5,
+  },
+  lockSub: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 6,
+  },
+  lockBtnRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 14,
+  },
+  lockBtnGhost: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  lockBtnGhostText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 13,
+  },
+  lockBtnPrimary: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  lockBtnPrimaryText: {
+    fontFamily: "Inter_700Bold",
+    fontSize: 13,
+    color: "#0a0a0a",
   },
 });

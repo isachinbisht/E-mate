@@ -1,17 +1,34 @@
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import React, { useState } from "react";
+import { router } from "expo-router";
+import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { Header } from "@/components/Header";
 import { NoiseOverlay } from "@/components/NoiseOverlay";
 import { SUBJECTS, TOPPERS_NOTES } from "@/constants/data";
+import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
+import { userSubjectIds } from "@/lib/personalization";
 
 export default function NotesScreen() {
   const colors = useColors();
+  const { user, isGuest } = useUser();
   const [filter, setFilter] = useState<string | null>(null);
-  const filtered = filter ? TOPPERS_NOTES.filter((n) => n.subjectId === filter) : TOPPERS_NOTES;
+
+  const userIds = useMemo(() => userSubjectIds(user), [user]);
+  const visibleSubjects = useMemo(
+    () => (userIds.length ? SUBJECTS.filter((s) => userIds.includes(s.id)) : SUBJECTS),
+    [userIds],
+  );
+  const baseNotes = useMemo(() => {
+    const list = userIds.length
+      ? TOPPERS_NOTES.filter((n) => userIds.includes(n.subjectId))
+      : TOPPERS_NOTES;
+    return list.length ? list : TOPPERS_NOTES;
+  }, [userIds]);
+  const guestVisible = isGuest ? baseNotes.slice(0, 2) : baseNotes;
+  const filtered = filter ? guestVisible.filter((n) => n.subjectId === filter) : guestVisible;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -23,7 +40,16 @@ export default function NotesScreen() {
       />
       <NoiseOverlay density={100} opacity={0.05} />
 
-      <Header title="Topper's Notes" subtitle={`${TOPPERS_NOTES.length} curated drops`} />
+      <Header
+        title="Topper's Notes"
+        subtitle={
+          isGuest
+            ? `${guestVisible.length} free preview · sign in for full library`
+            : userIds.length
+              ? `tuned for ${user?.subjects?.slice(0, 3).join(" · ")}`
+              : `${baseNotes.length} curated drops`
+        }
+      />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -54,7 +80,7 @@ export default function NotesScreen() {
               All
             </Text>
           </Pressable>
-          {SUBJECTS.map((s) => {
+          {visibleSubjects.map((s) => {
             const active = filter === s.id;
             return (
               <Pressable
@@ -185,6 +211,26 @@ export default function NotesScreen() {
               no notes for this subject yet
             </Text>
           </View>
+        )}
+
+        {isGuest && (
+          <Pressable
+            onPress={() => router.push("/login")}
+            style={[styles.guestUpsell, { backgroundColor: colors.card, borderColor: colors.lime }]}
+          >
+            <View style={[styles.guestUpsellIcon, { backgroundColor: colors.lime }]}>
+              <Feather name="lock" size={16} color="#0a0a0a" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.guestUpsellTitle, { color: colors.foreground }]}>
+                {baseNotes.length - guestVisible.length}+ more notes locked
+              </Text>
+              <Text style={[styles.guestUpsellSub, { color: colors.mutedForeground }]}>
+                Sign in for the full library, saves and AI summaries.
+              </Text>
+            </View>
+            <Feather name="arrow-right" size={18} color={colors.foreground} />
+          </Pressable>
         )}
       </ScrollView>
     </View>
@@ -349,5 +395,31 @@ const styles = StyleSheet.create({
   emptyText: {
     fontFamily: "Inter_500Medium",
     fontSize: 13,
+  },
+  guestUpsell: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginTop: 18,
+  },
+  guestUpsellIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  guestUpsellTitle: {
+    fontFamily: "Outfit_700Bold",
+    fontSize: 15,
+    letterSpacing: -0.3,
+  },
+  guestUpsellSub: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    marginTop: 2,
   },
 });

@@ -1,7 +1,9 @@
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import React, { useRef, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   Platform,
   Pressable,
@@ -11,12 +13,26 @@ import {
   View,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Header } from "@/components/Header";
 import { NoiseOverlay } from "@/components/NoiseOverlay";
-import { SAMPLE_CHAT, type SampleMessage } from "@/constants/data";
+import { useMode } from "@/context/ModeContext";
+import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
+import { sendChat, type ChatMsg } from "@/lib/api";
+import { isSttSupported, speak, startListening, stopSpeaking } from "@/lib/voice";
+
+type ChatItem = { id: string; role: "user" | "ai"; text: string; pending?: boolean };
 
 const QUICK_PROMPTS = [
   "explain like I'm 5",
@@ -25,39 +41,103 @@ const QUICK_PROMPTS = [
   "what's the trick to remember this?",
 ];
 
-const FAUX_REPLIES = [
-  "ok lemme break it down for you real quick — ",
-  "easy. think of it this way: ",
-  "real talk, the trick is — ",
-  "ok say less. here's the move: ",
-];
-
 export default function AskScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [messages, setMessages] = useState<SampleMessage[]>([...SAMPLE_CHAT].reverse());
+  const { user } = useUser();
+  const { mode } = useMode();
+  const params = useLocalSearchParams<{ voice?: string }>();
+
+  const [messages, setMessages] = useState<ChatItem[]>([
+    {
+      id: "intro",
+      role: "ai",
+      text: user?.isGuest
+        ? "yo! I'm E-mate. ask me anything about your study — homework, exam tricks, mnemonics, the whole vibe. (sign in to save chats 👀)"
+        : `yo ${user?.name?.split(" ")[0] ?? "friend"}! I'm E-mate. ${user?.classLevel ? `tuned for ${user.classLevel}` : "ready when you are"}${user?.board ? ` · ${user.board}` : ""}. ask me anything ✨`,
+    },
+  ]);
   const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(params?.voice === "1");
+  const [listening, setListening] = useState(false);
+  const stopListenRef = useRef<(() => void) | null>(null);
   const idRef = useRef(100);
 
-  const send = (raw?: string) => {
-    const content = (raw ?? text).trim();
-    if (!content) return;
-    setText("");
-    const userMsg: SampleMessage = {
-      id: `u${idRef.current++}`,
-      role: "user",
-      text: content,
+  const sttAvailable = isSttSupported();
+
+  useEffect(() => {
+    return () => {
+      stopListenRef.current?.();
+      stopSpeaking();
     };
-    setMessages((prev) => [userMsg, ...prev]);
-    setTimeout(() => {
-      const reply = FAUX_REPLIES[Math.floor(Math.random() * FAUX_REPLIES.length)]!;
-      const aiMsg: SampleMessage = {
-        id: `a${idRef.current++}`,
-        role: "ai",
-        text: `${reply}${content.toLowerCase().replace(/[?.!]/g, "")} basically comes down to one core idea, and once that clicks, everything else falls into place. want me to drill deeper or move on?`,
-      };
-      setMessages((prev) => [aiMsg, ...prev]);
-    }, 700);
+  }, []);
+
+  useEffect(() => {
+    if (!voiceMode) {
+      stopListenRef.current?.();
+      setListening(false);
+      stopSpeaking();
+    }
+  }, [voiceMode]);
+
+  const send = async (raw?: string) => {
+    const content = (raw ?? text).trim();
+    if (!content || busy) return;
+    setText("");
+    const userMsg: ChatItem = { id: `u${idRef.current++}`, role: "user", text: content };
+    const placeholder: ChatItem = { id: `a${idRef.current++}`, role: "ai", text: "", pending: true };
+    setMessages((prev) => [placeholder, userMsg, ...prev]);
+    setBusy(true);
+
+    const history: ChatMsg[] = [...messages]
+      .reverse()
+      .filter((m) => !m.pending)
+      .map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text }));
+    history.push({ role: "user", content });
+
+    try {
+      const reply = await sendChat({ messages: history, profile: user, mode });
+      const finalText = reply || "hmm, my brain blanked. try asking again?";
+      setMessages((prev) =>
+        prev.map((m) => (m.id === placeholder.id ? { ...m, text: finalText, pending: false } : m)),
+      );
+      if (voiceMode) speak(finalText);
+    } catch (e: any) {
+      const msg = e?.message ?? "couldn't reach the AI right now.";
+      setMessages((prev) =>
+        prev.map((m) => (m.id === placeholder.id ? { ...m, text: msg, pending: false } : m)),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startVoiceCapture = () => {
+    if (!sttAvailable) return;
+    setListening(true);
+    setText("");
+    stopListenRef.current = startListening({
+      onResult: (transcript, isFinal) => {
+        setText(transcript);
+        if (isFinal) {
+          stopListenRef.current?.();
+          setListening(false);
+          send(transcript);
+        }
+      },
+      onEnd: () => setListening(false),
+      onError: () => setListening(false),
+    });
+  };
+
+  const stopVoiceCapture = () => {
+    stopListenRef.current?.();
+    setListening(false);
+  };
+
+  const toggleVoiceMode = () => {
+    setVoiceMode((v) => !v);
   };
 
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
@@ -65,7 +145,7 @@ export default function AskScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <LinearGradient
-        colors={["#1a0a2e", "#07050d", "#07050d"]}
+        colors={["#0d1208", "#000000", "#000000"]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 0.4 }}
         style={StyleSheet.absoluteFill}
@@ -74,17 +154,29 @@ export default function AskScreen() {
 
       <Header
         title="Ask E-mate"
-        subtitle="online · brain rot–free zone"
+        subtitle={voiceMode ? "voice mode · I'll speak back 🎙️" : "online · brain rot–free zone"}
         right={
-          <View style={[styles.statusDot, { backgroundColor: colors.lime }]} />
+          <Pressable onPress={toggleVoiceMode}>
+            <View
+              style={[
+                styles.voiceToggle,
+                {
+                  backgroundColor: voiceMode ? colors.lime : colors.card,
+                  borderColor: voiceMode ? colors.lime : colors.border,
+                },
+              ]}
+            >
+              <Feather
+                name="volume-2"
+                size={14}
+                color={voiceMode ? "#0a0a0a" : colors.mutedForeground}
+              />
+            </View>
+          </Pressable>
         }
       />
 
-      <KeyboardAvoidingView
-        behavior="padding"
-        style={{ flex: 1 }}
-        keyboardVerticalOffset={0}
-      >
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }} keyboardVerticalOffset={0}>
         <FlatList
           data={messages}
           keyExtractor={(m) => m.id}
@@ -95,7 +187,6 @@ export default function AskScreen() {
           renderItem={({ item }) => <Bubble msg={item} />}
         />
 
-        {/* quick prompts */}
         <View style={styles.quickWrap}>
           <FlatList
             data={QUICK_PROMPTS}
@@ -114,7 +205,6 @@ export default function AskScreen() {
           />
         </View>
 
-        {/* input bar */}
         <View
           style={[
             styles.inputWrap,
@@ -125,36 +215,105 @@ export default function AskScreen() {
             },
           ]}
         >
-          <View style={styles.inputRow}>
-            <Pressable style={[styles.iconBtn, { backgroundColor: colors.muted }]}>
-              <Feather name="plus" size={20} color={colors.mutedForeground} />
-            </Pressable>
-            <TextInput
-              value={text}
-              onChangeText={setText}
-              placeholder="message e-mate…"
-              placeholderTextColor={colors.mutedForeground}
-              style={[styles.input, { color: colors.foreground }]}
-              multiline
-              onSubmitEditing={() => send()}
-            />
-            <Pressable onPress={() => send()}>
-              <View style={[styles.sendBtn, { backgroundColor: colors.lime }]}>
-                <Feather
-                  name={text.trim().length > 0 ? "arrow-up" : "mic"}
-                  size={20}
-                  color="#0a0a0a"
-                />
-              </View>
-            </Pressable>
-          </View>
+          {voiceMode && listening ? (
+            <View style={styles.listeningBar}>
+              <ListeningDots color={colors.lime} />
+              <Text style={[styles.listeningText, { color: colors.foreground }]} numberOfLines={1}>
+                {text || "listening… speak clearly"}
+              </Text>
+              <Pressable onPress={stopVoiceCapture}>
+                <View style={[styles.stopBtn, { backgroundColor: colors.destructive }]}>
+                  <Feather name="square" size={14} color="#fff" />
+                </View>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.inputRow}>
+              <Pressable
+                style={[styles.iconBtn, { backgroundColor: colors.muted }]}
+                onPress={() => setMessages([messages[messages.length - 1]!])}
+              >
+                <Feather name="refresh-cw" size={18} color={colors.mutedForeground} />
+              </Pressable>
+              <TextInput
+                value={text}
+                onChangeText={setText}
+                placeholder={voiceMode && !sttAvailable ? "voice input unavailable here — type instead" : "message e-mate…"}
+                placeholderTextColor={colors.mutedForeground}
+                style={[styles.input, { color: colors.foreground }]}
+                multiline
+                editable={!busy}
+                onSubmitEditing={() => send()}
+              />
+              {text.trim().length > 0 ? (
+                <Pressable onPress={() => send()} disabled={busy}>
+                  <View style={[styles.sendBtn, { backgroundColor: colors.lime, opacity: busy ? 0.6 : 1 }]}>
+                    {busy ? (
+                      <ActivityIndicator size="small" color="#0a0a0a" />
+                    ) : (
+                      <Feather name="arrow-up" size={20} color="#0a0a0a" />
+                    )}
+                  </View>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => {
+                    if (voiceMode && sttAvailable) startVoiceCapture();
+                    else setVoiceMode(true);
+                  }}
+                  disabled={busy}
+                >
+                  <View style={[styles.sendBtn, { backgroundColor: colors.lime }]}>
+                    <Feather name="mic" size={20} color="#0a0a0a" />
+                  </View>
+                </Pressable>
+              )}
+            </View>
+          )}
         </View>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-function Bubble({ msg }: { msg: SampleMessage }) {
+function ListeningDots({ color }: { color: string }) {
+  const a = useSharedValue(0);
+  const b = useSharedValue(0);
+  const c = useSharedValue(0);
+  useEffect(() => {
+    const seq = (v: typeof a, delay: number) => {
+      v.value = withRepeat(
+        withSequence(
+          withTiming(0, { duration: delay }),
+          withTiming(1, { duration: 400, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0, { duration: 400, easing: Easing.inOut(Easing.ease) }),
+        ),
+        -1,
+        false,
+      );
+    };
+    seq(a, 0);
+    seq(b, 150);
+    seq(c, 300);
+    return () => {
+      cancelAnimation(a);
+      cancelAnimation(b);
+      cancelAnimation(c);
+    };
+  }, [a, b, c]);
+  const sa = useAnimatedStyle(() => ({ opacity: 0.3 + a.value * 0.7, transform: [{ scaleY: 0.4 + a.value * 1.4 }] }));
+  const sb = useAnimatedStyle(() => ({ opacity: 0.3 + b.value * 0.7, transform: [{ scaleY: 0.4 + b.value * 1.4 }] }));
+  const sc = useAnimatedStyle(() => ({ opacity: 0.3 + c.value * 0.7, transform: [{ scaleY: 0.4 + c.value * 1.4 }] }));
+  return (
+    <View style={styles.dotsRow}>
+      <Animated.View style={[styles.dotBar, { backgroundColor: color }, sa]} />
+      <Animated.View style={[styles.dotBar, { backgroundColor: color }, sb]} />
+      <Animated.View style={[styles.dotBar, { backgroundColor: color }, sc]} />
+    </View>
+  );
+}
+
+function Bubble({ msg }: { msg: ChatItem }) {
   const colors = useColors();
   if (msg.role === "user") {
     return (
@@ -180,7 +339,11 @@ function Bubble({ msg }: { msg: SampleMessage }) {
           { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 },
         ]}
       >
-        <Text style={[styles.bubbleText, { color: colors.foreground }]}>{msg.text}</Text>
+        {msg.pending ? (
+          <ListeningDots color={colors.lime} />
+        ) : (
+          <Text style={[styles.bubbleText, { color: colors.foreground }]}>{msg.text}</Text>
+        )}
       </View>
     </View>
   );
@@ -188,10 +351,13 @@ function Bubble({ msg }: { msg: SampleMessage }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  voiceToggle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   row: {
     flexDirection: "row",
@@ -199,32 +365,17 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     gap: 8,
   },
-  aiAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    marginBottom: 2,
-  },
+  aiAvatar: { width: 28, height: 28, borderRadius: 14, marginBottom: 2 },
   bubble: {
     maxWidth: "78%",
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 18,
   },
-  userBubble: {
-    borderBottomRightRadius: 6,
-  },
-  aiBubble: {
-    borderBottomLeftRadius: 6,
-  },
-  bubbleText: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  quickWrap: {
-    paddingVertical: 8,
-  },
+  userBubble: { borderBottomRightRadius: 6 },
+  aiBubble: { borderBottomLeftRadius: 6 },
+  bubbleText: { fontFamily: "Inter_500Medium", fontSize: 15, lineHeight: 21 },
+  quickWrap: { paddingVertical: 8 },
   prompt: {
     height: 36,
     paddingHorizontal: 14,
@@ -233,20 +384,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  promptText: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 13,
-  },
+  promptText: { fontFamily: "Inter_500Medium", fontSize: 13 },
   inputWrap: {
     borderTopWidth: 1,
     paddingHorizontal: 12,
     paddingTop: 8,
   },
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-  },
+  inputRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   iconBtn: {
     width: 38,
     height: 38,
@@ -273,5 +417,35 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.6,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 0 },
+  },
+  listeningBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+  },
+  listeningText: {
+    flex: 1,
+    fontFamily: "Inter_500Medium",
+    fontSize: 14,
+  },
+  stopBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dotsRow: {
+    flexDirection: "row",
+    gap: 4,
+    alignItems: "center",
+    height: 22,
+  },
+  dotBar: {
+    width: 4,
+    height: 16,
+    borderRadius: 2,
   },
 });
