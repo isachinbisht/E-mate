@@ -16,7 +16,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack, router, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -26,10 +26,39 @@ import { ModeProvider } from "@/context/ModeContext";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 import { UserProvider, useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
+import { AuthProvider, useAuth } from "@/lib/auth";
 
 SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient();
+
+function AuthBridge() {
+  const { user: authUser, isAuthenticated, isLoading } = useAuth();
+  const { user, signIn, signOut } = useUser();
+  const lastSyncedId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (isLoading) return;
+    if (isAuthenticated && authUser) {
+      if (lastSyncedId.current === authUser.id) return;
+      const display =
+        [authUser.firstName, authUser.lastName].filter(Boolean).join(" ").trim() ||
+        authUser.email?.split("@")[0] ||
+        "Friend";
+      if (!user || user.isGuest || user.email !== (authUser.email ?? undefined)) {
+        signIn({ name: display, email: authUser.email ?? undefined });
+      }
+      lastSyncedId.current = authUser.id;
+    } else {
+      lastSyncedId.current = null;
+      if (user && !user.isGuest) {
+        signOut();
+      }
+    }
+  }, [authUser, isAuthenticated, isLoading, user, signIn, signOut]);
+
+  return null;
+}
 
 function AuthGate() {
   const { user, hydrated } = useUser();
@@ -103,12 +132,15 @@ export default function RootLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <ThemeProvider>
-                <UserProvider>
-                  <ModeProvider>
-                    <AuthGate />
-                    <RootLayoutNav />
-                  </ModeProvider>
-                </UserProvider>
+                <AuthProvider>
+                  <UserProvider>
+                    <AuthBridge />
+                    <ModeProvider>
+                      <AuthGate />
+                      <RootLayoutNav />
+                    </ModeProvider>
+                  </UserProvider>
+                </AuthProvider>
               </ThemeProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>

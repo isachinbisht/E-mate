@@ -26,6 +26,7 @@ import { useMode } from "@/context/ModeContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
+import { useAuth } from "@/lib/auth";
 
 const MODE_COLORS = {
   easy: { primary: "#22c55e", secondary: "#84cc16" },
@@ -85,7 +86,13 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const { mode, setMode } = useMode();
   const { user, isGuest, signOut } = useUser();
+  const { logout: authLogout, isAuthenticated } = useAuth();
   const { resolved, toggle: toggleTheme } = useTheme();
+
+  const handleSignOut = async () => {
+    if (isAuthenticated) await authLogout();
+    await signOut();
+  };
   const [view, setView] = useState<"orb" | "menu">("menu");
   const [queryIdx, setQueryIdx] = useState(0);
   const activeMeta = MODES.find((m) => m.id === mode) ?? MODES[1]!;
@@ -312,7 +319,7 @@ export default function Home() {
                   <Text style={[styles.streakText, { color: colors.foreground }]}>14</Text>
                 </View>
                 <Pressable
-                  onPress={signOut}
+                  onPress={handleSignOut}
                   style={[
                     styles.avatar,
                     { backgroundColor: colors.lavender, borderColor: colors.border },
@@ -382,7 +389,7 @@ export default function Home() {
 
             {isGuest ? (
               <Pressable
-                onPress={signOut}
+                onPress={handleSignOut}
                 style={[
                   styles.upsell,
                   { backgroundColor: colors.card, borderColor: colors.lime },
@@ -428,7 +435,7 @@ export default function Home() {
                 key={h.id}
                 style={[styles.historyRow, { backgroundColor: colors.card, borderColor: colors.border }]}
                 onPress={() => {
-                  if (h.id === "s3") signOut();
+                  if (h.id === "s3") handleSignOut();
                   else router.push("/ask");
                 }}
               >
