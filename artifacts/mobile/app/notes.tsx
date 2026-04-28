@@ -6,27 +6,29 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { Header } from "@/components/Header";
 import { NoiseOverlay } from "@/components/NoiseOverlay";
-import { SUBJECTS, TOPPERS_NOTES } from "@/constants/data";
+import { TOPPERS_NOTES } from "@/constants/data";
+import { userPickedSubjects, type SubjectDef } from "@/constants/catalog";
 import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
-import { userSubjectIds } from "@/lib/personalization";
 
 export default function NotesScreen() {
   const colors = useColors();
   const { user, isGuest } = useUser();
   const [filter, setFilter] = useState<string | null>(null);
 
-  const userIds = useMemo(() => userSubjectIds(user), [user]);
-  const visibleSubjects = useMemo(
-    () => (userIds.length ? SUBJECTS.filter((s) => userIds.includes(s.id)) : SUBJECTS),
-    [userIds],
+  const visibleSubjects = useMemo<SubjectDef[]>(() => userPickedSubjects(user), [user]);
+  const subjectIds = useMemo(() => visibleSubjects.map((s) => s.id), [visibleSubjects]);
+  const activeSubject = useMemo(
+    () => (filter ? visibleSubjects.find((s) => s.id === filter) : null),
+    [filter, visibleSubjects],
   );
+
   const baseNotes = useMemo(() => {
-    const list = userIds.length
-      ? TOPPERS_NOTES.filter((n) => userIds.includes(n.subjectId))
+    const list = subjectIds.length
+      ? TOPPERS_NOTES.filter((n) => subjectIds.includes(n.subjectId))
       : TOPPERS_NOTES;
     return list.length ? list : TOPPERS_NOTES;
-  }, [userIds]);
+  }, [subjectIds]);
   const guestVisible = isGuest ? baseNotes.slice(0, 2) : baseNotes;
   const filtered = filter ? guestVisible.filter((n) => n.subjectId === filter) : guestVisible;
 
@@ -45,8 +47,8 @@ export default function NotesScreen() {
         subtitle={
           isGuest
             ? `${guestVisible.length} free preview · sign in for full library`
-            : userIds.length
-              ? `tuned for ${user?.subjects?.slice(0, 3).join(" · ")}`
+            : user?.subjects?.length
+              ? `tuned for ${user.subjects.slice(0, 3).join(" · ")}`
               : `${baseNotes.length} curated drops`
         }
       />
@@ -110,6 +112,52 @@ export default function NotesScreen() {
           })}
         </ScrollView>
 
+        {/* dynamic chapters for active subject */}
+        {activeSubject && activeSubject.chapters.length > 0 && (
+          <View style={{ marginTop: 18 }}>
+            <View style={styles.chapterHead}>
+              <Text style={[styles.chapterTitle, { color: colors.foreground }]}>
+                {activeSubject.name} · chapters
+              </Text>
+              {activeSubject.weightage ? (
+                <View style={[styles.weightagePill, { backgroundColor: activeSubject.color + "22" }]}>
+                  <Text style={[styles.weightageText, { color: activeSubject.color }]}>
+                    {activeSubject.weightage}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={[styles.chapterSub, { color: colors.mutedForeground }]}>
+              {activeSubject.chapters.length} topics from your syllabus · tap to ask E-mate
+            </Text>
+            <View style={styles.chapterWrap}>
+              {activeSubject.chapters.map((ch, i) => (
+                <Pressable
+                  key={ch + i}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/ask",
+                      params: { topic: `${activeSubject.name} · ${ch}` },
+                    })
+                  }
+                  style={[
+                    styles.chapterChip,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: activeSubject.color + "55",
+                    },
+                  ]}
+                >
+                  <View style={[styles.chapterDot, { backgroundColor: activeSubject.color }]} />
+                  <Text style={[styles.chapterChipText, { color: colors.foreground }]} numberOfLines={1}>
+                    {ch}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
         {/* featured */}
         <View style={[styles.featured, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <LinearGradient
@@ -146,7 +194,16 @@ export default function NotesScreen() {
         {/* cards */}
         <Text style={[styles.section, { color: colors.mutedForeground }]}>all notes</Text>
         {filtered.map((n) => {
-          const subject = SUBJECTS.find((s) => s.id === n.subjectId)!;
+          const subject =
+            visibleSubjects.find((s) => s.id === n.subjectId) ??
+            visibleSubjects[0] ?? {
+              id: n.subjectId,
+              name: n.subjectId,
+              short: n.subjectId,
+              color: colors.lime,
+              gradient: [colors.lime, colors.lime] as [string, string],
+              chapters: [],
+            };
           return (
             <Pressable key={n.id}>
               <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -395,6 +452,57 @@ const styles = StyleSheet.create({
   emptyText: {
     fontFamily: "Inter_500Medium",
     fontSize: 13,
+  },
+  chapterHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  chapterTitle: {
+    fontFamily: "Outfit_700Bold",
+    fontSize: 18,
+    letterSpacing: -0.4,
+  },
+  weightagePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  weightageText: {
+    fontFamily: "Inter_700Bold",
+    fontSize: 10,
+    letterSpacing: 0.4,
+  },
+  chapterSub: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  chapterWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chapterChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    maxWidth: "100%",
+  },
+  chapterDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  chapterChipText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 12,
+    flexShrink: 1,
   },
   guestUpsell: {
     flexDirection: "row",

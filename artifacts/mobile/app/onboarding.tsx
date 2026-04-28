@@ -19,9 +19,9 @@ import {
   BOARD_OPTIONS,
   CLASS_OPTIONS,
   GOAL_OPTIONS,
-  SUBJECT_OPTIONS,
   TRACKS,
 } from "@/constants/onboarding";
+import { getSubjectOptionsFor } from "@/constants/catalog";
 
 const STEPS = ["Track", "Year", "Stream", "Subjects", "Goal"] as const;
 
@@ -40,6 +40,11 @@ export default function OnboardingScreen() {
   const topPad = Platform.OS === "web" ? Math.max(insets.top, 24) : insets.top + 12;
 
   const trackMeta = useMemo(() => TRACKS.find((t) => t.id === track), [track]);
+
+  const dynamicSubjects = useMemo(
+    () => (track ? getSubjectOptionsFor({ track, classLevel, board }) : []),
+    [track, classLevel, board],
+  );
 
   const canNext = (() => {
     if (step === 0) return !!track;
@@ -228,16 +233,25 @@ export default function OnboardingScreen() {
           )}
 
           {step === 3 && track && (
-            <View style={styles.chipWrap}>
-              {SUBJECT_OPTIONS[track].map((s) => (
-                <Chip
-                  key={s}
-                  label={s}
-                  active={subjects.includes(s)}
-                  onPress={() => toggleSubject(s)}
-                  colors={colors}
-                />
-              ))}
+            <View>
+              <Text style={[styles.contextLine, { color: colors.mutedForeground }]}>
+                {classLevel && board
+                  ? `for ${classLevel} · ${board}`
+                  : classLevel
+                    ? `for ${classLevel}`
+                    : null}
+              </Text>
+              <View style={styles.chipWrap}>
+                {dynamicSubjects.map((s) => (
+                  <Chip
+                    key={s}
+                    label={s}
+                    active={subjects.includes(s)}
+                    onPress={() => toggleSubject(s)}
+                    colors={colors}
+                  />
+                ))}
+              </View>
             </View>
           )}
 
@@ -428,6 +442,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 10,
+  },
+  contextLine: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    marginBottom: 12,
+    letterSpacing: 0.3,
   },
   chip: {
     paddingHorizontal: 16,

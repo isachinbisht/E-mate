@@ -9,11 +9,11 @@ import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { Header } from "@/components/Header";
 import { ModePill } from "@/components/ModePill";
 import { NoiseOverlay } from "@/components/NoiseOverlay";
-import { DURATIONS, MODES, SUBJECTS, generateQuestions } from "@/constants/data";
+import { DURATIONS, MODES, generateQuestions } from "@/constants/data";
+import { userPickedSubjects } from "@/constants/catalog";
 import { useMode } from "@/context/ModeContext";
 import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
-import { userSubjectIds } from "@/lib/personalization";
 
 export default function PaperScreen() {
   const colors = useColors();
@@ -21,23 +21,20 @@ export default function PaperScreen() {
   const { user, isGuest } = useUser();
   const params = useLocalSearchParams<{ promptUpgrade?: string }>();
 
-  const visibleSubjects = useMemo(() => {
-    const ids = userSubjectIds(user);
-    if (!ids.length) return SUBJECTS;
-    const filtered = SUBJECTS.filter((s) => ids.includes(s.id));
-    return filtered.length ? filtered : SUBJECTS;
-  }, [user]);
+  const visibleSubjects = useMemo(() => userPickedSubjects(user), [user]);
 
-  const [subjectId, setSubjectId] = useState<string>(visibleSubjects[0]!.id);
+  const [subjectId, setSubjectId] = useState<string>(visibleSubjects[0]?.id ?? "math");
   const [duration, setDuration] = useState<number>(60);
   const [generated, setGenerated] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [showLock, setShowLock] = useState(params?.promptUpgrade === "1");
+  const [chapter, setChapter] = useState<string | null>(null);
 
-  const subject = SUBJECTS.find((s) => s.id === subjectId) ?? SUBJECTS[0]!;
+  const subject =
+    visibleSubjects.find((s) => s.id === subjectId) ?? visibleSubjects[0]!;
   const modeMeta = MODES.find((m) => m.id === mode)!;
   const hardLocked = isGuest && mode === "hard";
-  const questions = generated && !hardLocked ? generateQuestions(subjectId, mode, duration) : [];
+  const questions = generated && !hardLocked ? generateQuestions(subject.id, mode, duration) : [];
   const totalMarks = questions.reduce((sum, q) => sum + q.marks, 0);
 
   const handleGenerate = () => {
@@ -113,6 +110,80 @@ export default function PaperScreen() {
             );
           })}
         </ScrollView>
+
+        {/* dynamic chapters from selected subject */}
+        {subject.chapters.length > 0 && (
+          <View style={{ marginTop: 18 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Text style={[styles.section, { color: colors.mutedForeground, marginTop: 0 }]}>
+                chapter focus
+              </Text>
+              {subject.weightage ? (
+                <Text style={[styles.weightInline, { color: subject.color }]}>
+                  · {subject.weightage}
+                </Text>
+              ) : null}
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingRight: 16, paddingTop: 4 }}
+            >
+              <Pressable
+                onPress={() => {
+                  if (Platform.OS !== "web") Haptics.selectionAsync();
+                  setChapter(null);
+                  setGenerated(false);
+                }}
+                style={[
+                  styles.chapPill,
+                  {
+                    backgroundColor: chapter === null ? subject.color : colors.card,
+                    borderColor: chapter === null ? subject.color : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chapPillText,
+                    { color: chapter === null ? "#fff" : colors.foreground },
+                  ]}
+                >
+                  All chapters
+                </Text>
+              </Pressable>
+              {subject.chapters.map((ch) => {
+                const active = chapter === ch;
+                return (
+                  <Pressable
+                    key={ch}
+                    onPress={() => {
+                      if (Platform.OS !== "web") Haptics.selectionAsync();
+                      setChapter(active ? null : ch);
+                      setGenerated(false);
+                    }}
+                    style={[
+                      styles.chapPill,
+                      {
+                        backgroundColor: active ? subject.color : colors.card,
+                        borderColor: active ? subject.color : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chapPillText,
+                        { color: active ? "#fff" : colors.foreground },
+                      ]}
+                    >
+                      {ch}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
 
         {/* duration */}
         <Text style={[styles.section, { color: colors.mutedForeground, marginTop: 22 }]}>duration</Text>
@@ -242,7 +313,10 @@ export default function PaperScreen() {
               end={{ x: 1, y: 1 }}
               style={styles.paperHead}
             >
-              <Text style={styles.paperHeadTitle}>{subject.name}</Text>
+              <Text style={styles.paperHeadTitle}>
+                {subject.name}
+                {chapter ? ` · ${chapter}` : ""}
+              </Text>
               <View style={styles.paperHeadRow}>
                 <View style={styles.metaPill}>
                   <Feather name="clock" size={12} color="#fff" />
@@ -343,6 +417,21 @@ const styles = StyleSheet.create({
   subjectText: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 14,
+  },
+  chapPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  chapPillText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 12,
+  },
+  weightInline: {
+    fontFamily: "Inter_700Bold",
+    fontSize: 11,
+    letterSpacing: 0.5,
   },
   durationRow: {
     flexDirection: "row",

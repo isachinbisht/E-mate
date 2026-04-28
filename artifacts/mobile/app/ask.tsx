@@ -46,18 +46,21 @@ export default function AskScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useUser();
   const { mode } = useMode();
-  const params = useLocalSearchParams<{ voice?: string }>();
+  const params = useLocalSearchParams<{ voice?: string; topic?: string }>();
+  const topicParam = typeof params?.topic === "string" ? params.topic : undefined;
 
   const [messages, setMessages] = useState<ChatItem[]>([
     {
       id: "intro",
       role: "ai",
-      text: user?.isGuest
-        ? "yo! I'm E-mate. ask me anything about your study — homework, exam tricks, mnemonics, the whole vibe. (sign in to save chats 👀)"
-        : `yo ${user?.name?.split(" ")[0] ?? "friend"}! I'm E-mate. ${user?.classLevel ? `tuned for ${user.classLevel}` : "ready when you are"}${user?.board ? ` · ${user.board}` : ""}. ask me anything ✨`,
+      text: topicParam
+        ? `let's lock in on **${topicParam}** 📌\nI'll keep replies tight to your syllabus. ask me anything — explain, summarise, give 5 PYQs, generate flashcards, etc.`
+        : user?.isGuest
+          ? "yo! I'm E-mate. ask me anything about your study — homework, exam tricks, mnemonics, the whole vibe. (sign in to save chats 👀)"
+          : `yo ${user?.name?.split(" ")[0] ?? "friend"}! I'm E-mate. ${user?.classLevel ? `tuned for ${user.classLevel}` : "ready when you are"}${user?.board ? ` · ${user.board}` : ""}. ask me anything ✨`,
     },
   ]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(topicParam ? `Explain ${topicParam} like a topper` : "");
   const [busy, setBusy] = useState(false);
   const [voiceMode, setVoiceMode] = useState(params?.voice === "1");
   const [listening, setListening] = useState(false);
@@ -97,7 +100,10 @@ export default function AskScreen() {
     history.push({ role: "user", content });
 
     try {
-      const reply = await sendChat({ messages: history, profile: user, mode });
+      const profileWithTopic = topicParam && user
+        ? { ...user, goal: `Focus topic: ${topicParam}` }
+        : user;
+      const reply = await sendChat({ messages: history, profile: profileWithTopic, mode });
       const finalText = reply || "hmm, my brain blanked. try asking again?";
       setMessages((prev) =>
         prev.map((m) => (m.id === placeholder.id ? { ...m, text: finalText, pending: false } : m)),
