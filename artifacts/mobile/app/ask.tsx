@@ -30,7 +30,7 @@ import { useMode } from "@/context/ModeContext";
 import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
 import Markdown from "react-native-markdown-display";
-import { streamGeminiChat, type ChatMsg } from "@/lib/gemini";
+import { streamChat, type ChatMsg, type LLMModel } from "@/lib/llm";
 import { isSttSupported, speak, startListening, stopSpeaking } from "@/lib/voice";
 
 type ChatItem = { id: string; role: "user" | "ai"; text: string; pending?: boolean };
@@ -65,6 +65,7 @@ export default function AskScreen() {
   const [busy, setBusy] = useState(false);
   const [voiceMode, setVoiceMode] = useState(params?.voice === "1");
   const [listening, setListening] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<LLMModel>("gemini-1.5-flash");
   const stopListenRef = useRef<(() => void) | null>(null);
   const idRef = useRef(100);
 
@@ -105,7 +106,7 @@ export default function AskScreen() {
         ? { ...user, goal: `Focus topic: ${topicParam}` }
         : user;
       
-      const stream = streamGeminiChat({ messages: history, profile: profileWithTopic, mode });
+      const stream = streamChat({ messages: history, profile: profileWithTopic, mode, modelType: selectedModel });
       let finalText = "";
       
       // Clear pending state immediately since we're streaming
@@ -201,6 +202,26 @@ export default function AskScreen() {
         }
       />
 
+      <View style={styles.modelSelectorContainer}>
+        {(["gemini-1.5-flash", "gemini-1.5-pro", "claude-3-5-sonnet"] as LLMModel[]).map((m) => (
+          <Pressable
+            key={m}
+            onPress={() => setSelectedModel(m)}
+            style={[
+              styles.modelPill,
+              { backgroundColor: selectedModel === m ? colors.lime : colors.card, borderColor: selectedModel === m ? colors.lime : colors.border }
+            ]}
+          >
+            <Text style={[
+              styles.modelPillText, 
+              { color: selectedModel === m ? "#0a0a0a" : colors.mutedForeground }
+            ]}>
+              {m === "gemini-1.5-flash" ? "Flash" : m === "gemini-1.5-pro" ? "Pro" : "Claude"}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }} keyboardVerticalOffset={0}>
         <FlatList
           data={messages}
@@ -212,36 +233,38 @@ export default function AskScreen() {
           renderItem={({ item }) => <Bubble msg={item} />}
         />
 
-        <View style={styles.quickWrap}>
-          <FlatList
-            data={QUICK_PROMPTS}
-            keyExtractor={(p) => p}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 14, gap: 8 }}
-            renderItem={({ item }) => (
-              <Pressable
-                onPress={() => send(item)}
-                style={[styles.prompt, { backgroundColor: colors.card, borderColor: colors.border }]}
-              >
-                <Text style={[styles.promptText, { color: colors.foreground }]}>{item}</Text>
-              </Pressable>
-            )}
-          />
-        </View>
+        {messages.length <= 1 && (
+          <View style={styles.quickWrap}>
+            <FlatList
+              data={QUICK_PROMPTS}
+              keyExtractor={(p) => p}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 14, gap: 8 }}
+              renderItem={({ item }) => (
+                <Pressable
+                  onPress={() => send(item)}
+                  style={[styles.prompt, { backgroundColor: colors.card, borderColor: colors.border }]}
+                >
+                  <Text style={[styles.promptText, { color: colors.foreground }]}>{item}</Text>
+                </Pressable>
+              )}
+            />
+          </View>
+        )}
 
         <View
           style={[
             styles.inputWrap,
             {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
               paddingBottom: bottomPad + 8,
+              paddingHorizontal: 16,
+              paddingTop: 8,
             },
           ]}
         >
           {voiceMode && listening ? (
-            <View style={styles.listeningBar}>
+            <View style={[styles.listeningBar, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 24 }]}>
               <ListeningDots color={colors.lime} />
               <Text style={[styles.listeningText, { color: colors.foreground }]} numberOfLines={1}>
                 {text || "listening… speak clearly"}
@@ -253,30 +276,32 @@ export default function AskScreen() {
               </Pressable>
             </View>
           ) : (
-            <View style={styles.inputRow}>
+            <View style={[styles.unifiedInputPill, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Pressable
-                style={[styles.iconBtn, { backgroundColor: colors.muted }]}
+                style={styles.pillIconLeft}
                 onPress={() => setMessages([messages[messages.length - 1]!])}
               >
-                <Feather name="refresh-cw" size={18} color={colors.mutedForeground} />
+                <Feather name="refresh-cw" size={16} color={colors.mutedForeground} />
               </Pressable>
+              
               <TextInput
                 value={text}
                 onChangeText={setText}
-                placeholder={voiceMode && !sttAvailable ? "voice input unavailable here — type instead" : "message e-mate…"}
+                placeholder={voiceMode && !sttAvailable ? "Voice input unavailable" : "Message E-mate..."}
                 placeholderTextColor={colors.mutedForeground}
-                style={[styles.input, { color: colors.foreground }]}
+                style={[styles.unifiedInput, { color: colors.foreground }]}
                 multiline
                 editable={!busy}
                 onSubmitEditing={() => send()}
               />
+
               {text.trim().length > 0 ? (
-                <Pressable onPress={() => send()} disabled={busy}>
-                  <View style={[styles.sendBtn, { backgroundColor: colors.lime, opacity: busy ? 0.6 : 1 }]}>
+                <Pressable onPress={() => send()} disabled={busy} style={styles.pillIconRight}>
+                  <View style={[styles.sendBtnSmall, { backgroundColor: colors.lime, opacity: busy ? 0.6 : 1 }]}>
                     {busy ? (
                       <ActivityIndicator size="small" color="#0a0a0a" />
                     ) : (
-                      <Feather name="arrow-up" size={20} color="#0a0a0a" />
+                      <Feather name="arrow-up" size={16} color="#0a0a0a" />
                     )}
                   </View>
                 </Pressable>
@@ -287,9 +312,10 @@ export default function AskScreen() {
                     else setVoiceMode(true);
                   }}
                   disabled={busy}
+                  style={styles.pillIconRight}
                 >
-                  <View style={[styles.sendBtn, { backgroundColor: colors.lime }]}>
-                    <Feather name="mic" size={20} color="#0a0a0a" />
+                  <View style={[styles.sendBtnSmall, { backgroundColor: colors.lime }]}>
+                    <Feather name="mic" size={16} color="#0a0a0a" />
                   </View>
                 </Pressable>
               )}
@@ -343,14 +369,14 @@ function Bubble({ msg }: { msg: ChatItem }) {
   if (msg.role === "user") {
     return (
       <View style={[styles.row, { justifyContent: "flex-end" }]}>
-        <View style={[styles.bubble, styles.userBubble, { backgroundColor: colors.lime }]}>
-          <Text style={[styles.bubbleText, { color: "#0a0a0a" }]}>{msg.text}</Text>
+        <View style={[styles.bubble, styles.userBubble, { backgroundColor: colors.card }]}>
+          <Text style={[styles.bubbleText, { color: colors.foreground }]}>{msg.text}</Text>
         </View>
       </View>
     );
   }
   return (
-    <View style={[styles.row, { alignItems: "flex-start" }]}>
+    <View style={[styles.row, { alignItems: "flex-start", marginBottom: 24, gap: 14 }]}>
       <LinearGradient
         colors={[colors.iris3, colors.iris1, colors.iris2]}
         start={{ x: 0, y: 0 }}
@@ -361,7 +387,7 @@ function Bubble({ msg }: { msg: ChatItem }) {
         style={[
           styles.bubble,
           styles.aiBubble,
-          { backgroundColor: "transparent", borderWidth: 0, maxWidth: "88%", paddingTop: 0, paddingHorizontal: 10 },
+          { backgroundColor: "transparent", borderWidth: 0, maxWidth: "100%", paddingHorizontal: 0, paddingTop: 0, flex: 1 },
         ]}
       >
         {msg.pending ? (
@@ -369,13 +395,13 @@ function Bubble({ msg }: { msg: ChatItem }) {
         ) : (
           <Markdown
             style={{
-              body: { color: colors.foreground, fontFamily: "Inter_500Medium", fontSize: 16, lineHeight: 24 },
-              paragraph: { marginTop: 0, marginBottom: 12 },
+              body: { color: colors.foreground, fontFamily: "Inter_400Regular", fontSize: 16, lineHeight: 26 },
+              paragraph: { marginTop: 0, marginBottom: 16 },
               code_inline: { backgroundColor: colors.card, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, fontFamily: "Courier", borderWidth: 1, borderColor: colors.border },
-              fence: { backgroundColor: colors.card, padding: 12, borderRadius: 8, borderColor: colors.border, borderWidth: 1, marginTop: 8, marginBottom: 12 },
+              fence: { backgroundColor: colors.card, padding: 12, borderRadius: 8, borderColor: colors.border, borderWidth: 1, marginTop: 8, marginBottom: 16 },
               heading1: { fontFamily: "Outfit_700Bold", fontSize: 22, marginTop: 12, marginBottom: 8 },
               heading2: { fontFamily: "Outfit_700Bold", fontSize: 18, marginTop: 12, marginBottom: 8 },
-              list_item: { marginBottom: 6 },
+              list_item: { marginBottom: 8 },
             }}
           >
             {msg.text || " "}
@@ -396,23 +422,40 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  modelSelectorContainer: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  modelPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  modelPillText: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+  },
   row: {
     flexDirection: "row",
     alignItems: "flex-end",
     marginBottom: 10,
     gap: 8,
   },
-  aiAvatar: { width: 28, height: 28, borderRadius: 14, marginBottom: 2 },
+  aiAvatar: { width: 30, height: 30, borderRadius: 15, marginTop: 2 },
   bubble: {
-    maxWidth: "78%",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 18,
+    maxWidth: "85%",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 22,
   },
   userBubble: { borderBottomRightRadius: 6 },
   aiBubble: { borderBottomLeftRadius: 6 },
-  bubbleText: { fontFamily: "Inter_500Medium", fontSize: 15, lineHeight: 21 },
-  quickWrap: { paddingVertical: 8 },
+  bubbleText: { fontFamily: "Inter_400Regular", fontSize: 16, lineHeight: 24 },
+  quickWrap: { paddingVertical: 8, paddingBottom: 16 },
   prompt: {
     height: 36,
     paddingHorizontal: 14,
@@ -423,37 +466,44 @@ const styles = StyleSheet.create({
   },
   promptText: { fontFamily: "Inter_500Medium", fontSize: 13 },
   inputWrap: {
-    borderTopWidth: 1,
-    paddingHorizontal: 12,
-    paddingTop: 8,
+    borderTopWidth: 0,
   },
-  inputRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
-  iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  unifiedInputPill: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    borderWidth: 1,
+    borderRadius: 28,
+    minHeight: 52,
+  },
+  pillIconLeft: {
+    width: 44,
+    height: 52,
     alignItems: "center",
     justifyContent: "center",
   },
-  input: {
+  unifiedInput: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 52,
     maxHeight: 120,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontFamily: "Inter_500Medium",
-    fontSize: 15,
+    paddingTop: 16,
+    paddingBottom: 16,
+    paddingRight: 10,
+    fontFamily: "Inter_400Regular",
+    fontSize: 16,
+    lineHeight: 20,
   },
-  sendBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  pillIconRight: {
+    width: 46,
+    height: 52,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#c5f44a",
-    shadowOpacity: 0.6,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 0 },
+  },
+  sendBtnSmall: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
   },
   listeningBar: {
     flexDirection: "row",

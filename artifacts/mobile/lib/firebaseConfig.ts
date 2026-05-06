@@ -1,10 +1,11 @@
 import { initializeApp, getApp, getApps } from "firebase/app";
-import { initializeAuth, getReactNativePersistence, getAuth, Auth } from "@firebase/auth";
+// @ts-ignore - Firebase types require 'react-native' condition, which the IDE might not pick up immediately
+import { initializeAuth, getReactNativePersistence, getAuth, Auth } from "firebase/auth";
 import ReactNativeAsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 
 // Your web app's Firebase configuration
-// REPLACE THESE with your actual Firebase project configuration from the Console
+
 export const firebaseConfig = {
   apiKey: "AIzaSyBy8O1-VyjJel72xB6Qza4lVU3bP3J4Tw0",
   authDomain: "e-mate-fa9e3.firebaseapp.com",

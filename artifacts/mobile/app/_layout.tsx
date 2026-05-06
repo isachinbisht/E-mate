@@ -67,9 +67,9 @@ function AuthGate() {
   useEffect(() => {
     if (!hydrated) return;
     const top = segments[0];
-    const isAuthScreen = top === "login" || top === "onboarding";
+    const isAuthScreen = top === "login" || top === "onboarding" || top === "welcome";
     if (!user && !isAuthScreen) {
-      router.replace("/login");
+      router.replace("/welcome");
     } else if (user && !user.onboarded && top !== "onboarding") {
       router.replace("/onboarding");
     } else if (user && user.onboarded && (top === "login" || top === "onboarding")) {
@@ -93,6 +93,7 @@ function RootLayoutNav() {
           animation: "fade",
         }}
       >
+        <Stack.Screen name="welcome" />
         <Stack.Screen name="login" />
         <Stack.Screen name="onboarding" />
         <Stack.Screen name="index" />
