@@ -1,3 +1,8 @@
 const { getDefaultConfig } = require("expo/metro-config");
 
-module.exports = getDefaultConfig(__dirname);
+const config = getDefaultConfig(__dirname);
+
+config.resolver.resolverMainFields = ["react-native", "browser", "main"];
+config.resolver.conditionNames = ["react-native", "import", "require"];
+
+module.exports = config;

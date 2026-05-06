@@ -419,18 +419,26 @@ export default function Home() {
               </Pressable>
             </View>
 
-            {(isGuest
-              ? [
-                  { id: "s1", icon: "message-circle", color: colors.lime, text: "Try: explain photosynthesis like I'm 12" },
-                  { id: "s2", icon: "bookmark", color: colors.lavender, text: "Sample: Topper's notes preview" },
+            {(() => {
+              const subjects = user?.subjects || [];
+              const s1 = subjects[0] ? `Quick recap of ${subjects[0]}` : queries[0];
+              const s2 = subjects[1] ? `Practice problems for ${subjects[1]}` : queries[1];
+              const s3 = subjects[2] ? `Mastering ${subjects[2]} concepts` : `Saved: ${subjects[0] || "Key concepts"} master notes`;
+
+              if (isGuest) {
+                return [
+                  { id: "s1", icon: "message-circle", color: colors.lime, text: `Try: ${s1}` },
+                  { id: "s2", icon: "file-text", color: colors.lavender, text: `Try: ${s2}` },
                   { id: "s3", icon: "lock", color: colors.pink, text: "Locked: save & re-ask history (sign in)" },
-                ]
-              : [
-                  { id: "h1", icon: "message-circle", color: colors.lime, text: `Quick recap of ${user?.subjects?.[0] ?? "your topics"}` },
-                  { id: "h2", icon: "file-text", color: colors.lavender, text: `Mock paper · ${activeMeta.label} · ${user?.goal ?? "30m"}` },
-                  { id: "h3", icon: "bookmark", color: colors.pink, text: `Saved: ${user?.subjects?.[1] ?? "Calculus"} master notes` },
-                ]
-            ).map((h) => (
+                ];
+              }
+
+              return [
+                { id: "h1", icon: "message-circle", color: colors.lime, text: s1 },
+                { id: "h2", icon: "file-text", color: colors.lavender, text: `Mock paper · ${activeMeta.label} · ${user?.goal ?? "30m"}` },
+                { id: "h3", icon: "bookmark", color: colors.pink, text: s3 },
+              ];
+            })().map((h) => (
               <Pressable
                 key={h.id}
                 style={[styles.historyRow, { backgroundColor: colors.card, borderColor: colors.border }]}

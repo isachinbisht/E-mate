@@ -29,7 +29,8 @@ import { NoiseOverlay } from "@/components/NoiseOverlay";
 import { useMode } from "@/context/ModeContext";
 import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
-import { sendChat, type ChatMsg } from "@/lib/api";
+import Markdown from "react-native-markdown-display";
+import { streamGeminiChat, type ChatMsg } from "@/lib/gemini";
 import { isSttSupported, speak, startListening, stopSpeaking } from "@/lib/voice";
 
 type ChatItem = { id: string; role: "user" | "ai"; text: string; pending?: boolean };
@@ -103,11 +104,29 @@ export default function AskScreen() {
       const profileWithTopic = topicParam && user
         ? { ...user, goal: `Focus topic: ${topicParam}` }
         : user;
-      const reply = await sendChat({ messages: history, profile: profileWithTopic, mode });
-      const finalText = reply || "hmm, my brain blanked. try asking again?";
+      
+      const stream = streamGeminiChat({ messages: history, profile: profileWithTopic, mode });
+      let finalText = "";
+      
+      // Clear pending state immediately since we're streaming
       setMessages((prev) =>
-        prev.map((m) => (m.id === placeholder.id ? { ...m, text: finalText, pending: false } : m)),
+        prev.map((m) => (m.id === placeholder.id ? { ...m, text: "", pending: false } : m)),
       );
+
+      for await (const chunk of stream) {
+        finalText += chunk;
+        setMessages((prev) =>
+          prev.map((m) => (m.id === placeholder.id ? { ...m, text: finalText } : m)),
+        );
+      }
+      
+      if (!finalText) {
+        finalText = "hmm, my brain blanked. try asking again?";
+        setMessages((prev) =>
+          prev.map((m) => (m.id === placeholder.id ? { ...m, text: finalText } : m)),
+        );
+      }
+      
       if (voiceMode) speak(finalText);
     } catch (e: any) {
       const msg = e?.message ?? "couldn't reach the AI right now.";
@@ -331,7 +350,7 @@ function Bubble({ msg }: { msg: ChatItem }) {
     );
   }
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, { alignItems: "flex-start" }]}>
       <LinearGradient
         colors={[colors.iris3, colors.iris1, colors.iris2]}
         start={{ x: 0, y: 0 }}
@@ -342,13 +361,25 @@ function Bubble({ msg }: { msg: ChatItem }) {
         style={[
           styles.bubble,
           styles.aiBubble,
-          { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 },
+          { backgroundColor: "transparent", borderWidth: 0, maxWidth: "88%", paddingTop: 0, paddingHorizontal: 10 },
         ]}
       >
         {msg.pending ? (
           <ListeningDots color={colors.lime} />
         ) : (
-          <Text style={[styles.bubbleText, { color: colors.foreground }]}>{msg.text}</Text>
+          <Markdown
+            style={{
+              body: { color: colors.foreground, fontFamily: "Inter_500Medium", fontSize: 16, lineHeight: 24 },
+              paragraph: { marginTop: 0, marginBottom: 12 },
+              code_inline: { backgroundColor: colors.card, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, fontFamily: "Courier", borderWidth: 1, borderColor: colors.border },
+              fence: { backgroundColor: colors.card, padding: 12, borderRadius: 8, borderColor: colors.border, borderWidth: 1, marginTop: 8, marginBottom: 12 },
+              heading1: { fontFamily: "Outfit_700Bold", fontSize: 22, marginTop: 12, marginBottom: 8 },
+              heading2: { fontFamily: "Outfit_700Bold", fontSize: 18, marginTop: 12, marginBottom: 8 },
+              list_item: { marginBottom: 6 },
+            }}
+          >
+            {msg.text || " "}
+          </Markdown>
         )}
       </View>
     </View>

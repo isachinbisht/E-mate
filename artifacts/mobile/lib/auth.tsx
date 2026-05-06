@@ -2,11 +2,30 @@ import React, { createContext, useContext, useState, useEffect, useCallback, typ
 import * as AuthSession from "expo-auth-session";
 import * as WebBrowser from "expo-web-browser";
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { onAuthStateChanged, type User as FirebaseUser } from "@firebase/auth";
+import { auth } from "./firebaseConfig";
 
 WebBrowser.maybeCompleteAuthSession();
 
 const AUTH_TOKEN_KEY = "auth_session_token";
 const ISSUER_URL = process.env.EXPO_PUBLIC_ISSUER_URL ?? "https://replit.com/oidc";
+
+async function getToken() {
+  if (Platform.OS === "web") return await AsyncStorage.getItem(AUTH_TOKEN_KEY);
+  return await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+}
+
+async function setToken(token: string) {
+  if (Platform.OS === "web") await AsyncStorage.setItem(AUTH_TOKEN_KEY, token);
+  else await SecureStore.setItemAsync(AUTH_TOKEN_KEY, token);
+}
+
+async function deleteToken() {
+  if (Platform.OS === "web") await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+  else await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
+}
 
 interface User {
   id: string;
@@ -14,6 +33,7 @@ interface User {
   firstName: string | null;
   lastName: string | null;
   profileImageUrl: string | null;
+  phoneNumber?: string | null;
 }
 
 interface AuthContextValue {
@@ -47,8 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  // Discovery for OIDC
   const discovery = AuthSession.useAutoDiscovery(ISSUER_URL);
-
   const redirectUri = AuthSession.makeRedirectUri();
 
   const [request, response, promptAsync] = AuthSession.useAuthRequest(
@@ -61,12 +81,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     discovery,
   );
 
+  // Sync Firebase user state
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser) {
+        setUser({
+          id: firebaseUser.uid,
+          email: firebaseUser.email,
+          firstName: firebaseUser.displayName?.split(" ")[0] || null,
+          lastName: firebaseUser.displayName?.split(" ").slice(1).join(" ") || null,
+          profileImageUrl: firebaseUser.photoURL,
+          phoneNumber: firebaseUser.phoneNumber,
+        });
+      } else {
+        // If no Firebase user, fallback to OIDC check or set null
+        // We only clear if there's no OIDC token either
+        getToken().then((token) => {
+          if (!token) {
+            setUser(null);
+          }
+        });
+      }
+      setIsLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
   const fetchUser = useCallback(async () => {
     try {
-      const token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+      const token = await getToken();
       if (!token) {
-        setUser(null);
-        setIsLoading(false);
+        // Check if Firebase has a user already (handled by onAuthStateChanged)
         return;
       }
 
@@ -79,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (data.user) {
         setUser(data.user);
       } else {
-        await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
+        await deleteToken();
         setUser(null);
       }
     } catch {
@@ -125,7 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         const data = await exchangeRes.json();
         if (data.token) {
-          await SecureStore.setItemAsync(AUTH_TOKEN_KEY, data.token);
+          await setToken(data.token);
           setIsLoading(true);
           await fetchUser();
         }
@@ -146,7 +192,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      const token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+      await auth.signOut(); // Firebase sign out
+      const token = await getToken();
       if (token) {
         const apiBase = getApiBaseUrl();
         await fetch(`${apiBase}/api/mobile-auth/logout`, {
@@ -156,7 +203,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } catch {
     } finally {
-      await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
+      await deleteToken();
       setUser(null);
     }
   }, []);
