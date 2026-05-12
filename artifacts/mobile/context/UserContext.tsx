@@ -33,6 +33,8 @@ type UserContextValue = {
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>;
   isGuest: boolean;
   isPremiumUnlocked: boolean;
+  hasSeenWelcome: boolean;
+  markWelcomeSeen: () => Promise<void>;
 };
 
 const UserContext = createContext<UserContextValue | null>(null);
@@ -40,18 +42,28 @@ const UserContext = createContext<UserContextValue | null>(null);
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [hasSeenWelcome, setHasSeenWelcome] = useState(false);
 
   useEffect(() => {
     (async () => {
       try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw) setUser(JSON.parse(raw) as UserProfile);
+        const [userRaw, welcomeRaw] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY),
+          AsyncStorage.getItem("@emate/welcome_seen"),
+        ]);
+        if (userRaw) setUser(JSON.parse(userRaw) as UserProfile);
+        if (welcomeRaw === "true") setHasSeenWelcome(true);
       } catch {
         // ignore
       } finally {
         setHydrated(true);
       }
     })();
+  }, []);
+
+  const markWelcomeSeen = useCallback(async () => {
+    setHasSeenWelcome(true);
+    await AsyncStorage.setItem("@emate/welcome_seen", "true");
   }, []);
 
   const persist = useCallback(async (next: UserProfile | null) => {
@@ -101,6 +113,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     updateProfile,
     isGuest: !!user?.isGuest,
     isPremiumUnlocked: !!user && !user.isGuest,
+    hasSeenWelcome,
+    markWelcomeSeen,
   };
 
   return <UserContext.Provider value={value}>{children}</UserContext.Provider>;

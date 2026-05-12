@@ -1,7 +1,7 @@
-import { Feather } from "@expo/vector-icons";
+import { Feather, FontAwesome5 } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   Platform,
   Pressable,
@@ -11,25 +11,60 @@ import {
   View,
   TextInput,
   Alert,
+  KeyboardAvoidingView,
 } from "react-native";
-import Animated, { FadeIn, FadeInUp, Layout } from "react-native-reanimated";
+import Animated, { FadeInUp, Layout } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FirebaseRecaptchaVerifierModal } from "expo-firebase-recaptcha";
-import { PhoneAuthProvider, signInWithCredential, RecaptchaVerifier } from "@firebase/auth";
+import { 
+  PhoneAuthProvider, 
+  signInWithCredential, 
+  RecaptchaVerifier, 
+  createUserWithEmailAndPassword, 
+  signInWithEmailAndPassword,
+  GoogleAuthProvider,
+  OAuthProvider
+} from "firebase/auth";
+import * as AppleAuthentication from "expo-apple-authentication";
+// Removed static import of GoogleSignin to prevent Expo Go crashes
+// import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
-import { Orb } from "@/components/Orb";
 import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
-import { useAuth } from "@/lib/auth";
 import { auth, firebaseConfig } from "@/lib/firebaseConfig";
+
+// Google Sign-In configuration is now handled inside the component to prevent early native module access crashes.
 
 export default function LoginScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { continueAsGuest } = useUser();
-  const { login, isLoading: authLoading } = useAuth();
+  const { continueAsGuest, signIn } = useUser();
+
+  useEffect(() => {
+    // Configure Google Sign-In only on native platforms and if the module exists
+    if (Platform.OS !== 'web') {
+      try {
+        const { GoogleSignin } = require("@react-native-google-signin/google-signin");
+        GoogleSignin.configure({
+          webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com",
+        });
+      } catch (e) {
+        console.log("Google Sign-In module not found (Expo Go). Sign-in via Google will be disabled.");
+      }
+    }
+  }, []);
   
+  const [isLogin, setIsLogin] = useState(false);
+  const [authMethod, setAuthMethod] = useState<"email" | "phone">("email");
   const [busy, setBusy] = useState(false);
+  
+  // Email state
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
+
+  // Phone state
   const [phoneNumber, setPhoneNumber] = useState("");
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [verificationCode, setVerificationCode] = useState("");
@@ -39,6 +74,120 @@ export default function LoginScreen() {
   const webRecaptchaVerifier = useRef<any>(null);
 
   const topPad = Platform.OS === "web" ? Math.max(insets.top, 36) : insets.top + 12;
+
+  const handleEmailAuth = async () => {
+    if (!email || !password || busy) return;
+    if (!isLogin && !acceptTerms) {
+      Alert.alert("Terms Required", "Please accept the terms and privacy policy.");
+      return;
+    }
+    setBusy(true);
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    try {
+      if (isLogin) {
+        await signInWithEmailAndPassword(auth, email, password);
+      } else {
+        await createUserWithEmailAndPassword(auth, email, password);
+      }
+      
+      const defaultName = email.split("@")[0] || "Friend";
+      await signIn({ name: defaultName, email });
+      
+      router.replace("/onboarding");
+    } catch (err: any) {
+      Alert.alert("Error", err.message || "Authentication failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleAuth = async () => {
+    if (busy) return;
+    setBusy(true);
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    try {
+      // Check if Google Sign-In is available (it's missing in Expo Go)
+      let googleModule;
+      try {
+        googleModule = require("@react-native-google-signin/google-signin");
+        await googleModule.GoogleSignin.hasPlayServices();
+      } catch (e) {
+        Alert.alert(
+          "Google Sign-In Unavailable",
+          "Google Sign-In is not supported in Expo Go. Please use a Development Build or sign in with Email/Phone instead."
+        );
+        return;
+      }
+
+      const { GoogleSignin } = googleModule;
+      const response = await GoogleSignin.signIn();
+      
+      if (response.type !== 'success') {
+        throw new Error("Google sign-in was not successful");
+      }
+      
+      const idToken = response.data.idToken;
+      if (!idToken) throw new Error("No ID token returned from Google");
+      
+      const credential = GoogleAuthProvider.credential(idToken);
+      await signInWithCredential(auth, credential);
+      
+      const userObj = response.data.user;
+      const defaultName = userObj?.name || userObj?.email?.split("@")[0] || "Friend";
+      await signIn({ name: defaultName, email: userObj?.email || undefined });
+      
+      router.replace("/onboarding");
+    } catch (err: any) {
+      console.error("Google Auth Error:", err);
+      Alert.alert("Google Sign-In Error", err.message || "Ensure you have added your Google Web Client ID to .env and rebuilt the app.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAppleAuth = async () => {
+    if (Platform.OS !== "ios") {
+      Alert.alert("Unsupported", "Apple Sign-In is only available on iOS devices.");
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    try {
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+      });
+      
+      const provider = new OAuthProvider('apple.com');
+      const authCredential = provider.credential({
+        idToken: credential.identityToken!,
+      });
+      
+      await signInWithCredential(auth, authCredential);
+      
+      const defaultName = credential.fullName?.givenName || "Friend";
+      await signIn({ name: defaultName, email: credential.email || undefined });
+      
+      router.replace("/onboarding");
+    } catch (err: any) {
+      if (err.code !== 'ERR_REQUEST_CANCELED') {
+        console.error("Apple Auth Error:", err);
+        Alert.alert("Apple Sign-In Error", err.message || "Failed to sign in with Apple.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFacebookAuth = () => {
+    Alert.alert("Coming Soon", "Facebook authentication requires additional SDK setup.");
+  };
 
   const handleSendOtp = async () => {
     if (!phoneNumber || busy) return;
@@ -59,16 +208,11 @@ export default function LoginScreen() {
       }
 
       const phoneProvider = new PhoneAuthProvider(auth);
-      const vid = await phoneProvider.verifyPhoneNumber(
-        phoneNumber,
-        appVerifier
-      );
+      const vid = await phoneProvider.verifyPhoneNumber(phoneNumber, appVerifier);
       setVerificationId(vid);
       setIsOtpSent(true);
-      Alert.alert("Success", "Verification code has been sent to your phone.");
     } catch (err: any) {
-      console.error(err);
-      Alert.alert("Error", err.message || "Failed to send verification code.");
+      Alert.alert("Error", err.message || "Failed to send code.");
     } finally {
       setBusy(false);
     }
@@ -80,27 +224,12 @@ export default function LoginScreen() {
     if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     
     try {
-      const credential = PhoneAuthProvider.credential(
-        verificationId,
-        verificationCode
-      );
+      const credential = PhoneAuthProvider.credential(verificationId, verificationCode);
       await signInWithCredential(auth, credential);
-      // Auth context will automatically pick up the user change
+      await signIn({ name: "Friend" });
       router.replace("/onboarding");
     } catch (err: any) {
-      console.error(err);
-      Alert.alert("Error", "Invalid verification code. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSignIn = async () => {
-    if (busy || authLoading) return;
-    setBusy(true);
-    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    try {
-      await login();
+      Alert.alert("Error", "Invalid verification code.");
     } finally {
       setBusy(false);
     }
@@ -115,12 +244,15 @@ export default function LoginScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <KeyboardAvoidingView 
+      style={[styles.container, { backgroundColor: colors.background }]} 
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
       {Platform.OS !== "web" ? (
         <FirebaseRecaptchaVerifierModal
           ref={recaptchaVerifier}
           firebaseConfig={firebaseConfig}
-          attemptInvisibleRetries={5}
+          attemptInvisibleVerification={true}
         />
       ) : (
         <View nativeID="recaptcha-container" />
@@ -128,309 +260,319 @@ export default function LoginScreen() {
       
       <ScrollView
         contentContainerStyle={{
-          paddingTop: topPad,
+          paddingTop: topPad + 20,
           paddingHorizontal: 24,
-          paddingBottom: 36,
+          paddingBottom: 40,
           flexGrow: 1,
         }}
         showsVerticalScrollIndicator={false}
       >
-        <Animated.View entering={FadeIn.duration(500)} style={styles.heroOrb}>
-          <Orb size={140} glowColor={colors.lime} />
+        <Animated.View entering={FadeInUp.duration(500)} style={styles.header}>
+          <Text style={[styles.logoText, { color: colors.foreground }]}>E-mate</Text>
         </Animated.View>
 
-        <Animated.View entering={FadeInUp.duration(500).delay(100)}>
-          <View style={[styles.pill, { backgroundColor: colors.lime, alignSelf: "center" }]}>
-            <Text style={styles.pillText}>E-mate</Text>
-          </View>
+        <Animated.View entering={FadeInUp.duration(500).delay(100)} style={{ marginTop: 40 }}>
           <Text style={[styles.title, { color: colors.foreground }]}>
-            welcome to{"\n"}your study buddy
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-            {isOtpSent 
-              ? "We've sent a 6-digit code to your phone. Enter it below to verify."
-              : "sign in to save your progress, drop your class details, and unlock the full vibe."
-            }
+            {authMethod === "phone" ? "Phone Login" : isLogin ? "Log in" : "Sign up"}
           </Text>
         </Animated.View>
 
-        <Animated.View entering={FadeInUp.duration(500).delay(250)} style={{ marginTop: 38 }} layout={Layout.springify()}>
-          {!isOtpSent ? (
+        <Animated.View entering={FadeInUp.duration(500).delay(200)} style={{ marginTop: 32 }} layout={Layout.springify()}>
+          {authMethod === "email" ? (
             <View style={styles.formGroup}>
-              <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Feather name="phone" size={18} color={colors.mutedForeground} style={styles.inputIcon} />
-                <TextInput
-                  placeholder="+1 123 456 7890"
-                  placeholderTextColor={colors.mutedForeground}
-                  value={phoneNumber}
-                  onChangeText={setPhoneNumber}
-                  keyboardType="phone-pad"
-                  style={[styles.input, { color: colors.foreground }]}
-                />
+              <View>
+                <Text style={[styles.label, { color: colors.foreground }]}>Email</Text>
+                <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <TextInput
+                    placeholder="Your email"
+                    placeholderTextColor={colors.mutedForeground}
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    style={[styles.input, { color: colors.foreground }]}
+                  />
+                </View>
               </View>
-              
+
+              <View>
+                <Text style={[styles.label, { color: colors.foreground }]}>Password</Text>
+                <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <TextInput
+                    placeholder="Enter your password"
+                    placeholderTextColor={colors.mutedForeground}
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry={!showPassword}
+                    style={[styles.input, { color: colors.foreground }]}
+                  />
+                  <Pressable onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
+                    <Feather name={showPassword ? "eye" : "eye-off"} size={18} color={colors.mutedForeground} />
+                  </Pressable>
+                </View>
+              </View>
+
+              {!isLogin && (
+                <Pressable style={styles.checkboxRow} onPress={() => setAcceptTerms(!acceptTerms)}>
+                  <View style={[styles.checkbox, { backgroundColor: acceptTerms ? colors.foreground : "transparent", borderColor: acceptTerms ? colors.foreground : colors.border }]}>
+                    {acceptTerms && <Feather name="check" size={12} color={colors.background} />}
+                  </View>
+                  <Text style={[styles.checkboxText, { color: colors.foreground }]}>
+                    I accept the terms and privacy policy
+                  </Text>
+                </Pressable>
+              )}
+
               <Pressable
-                onPress={handleSendOtp}
-                disabled={busy || !phoneNumber}
+                onPress={handleEmailAuth}
+                disabled={busy || !email || !password || (!isLogin && !acceptTerms)}
                 style={({ pressed }) => [
                   styles.cta,
                   {
-                    backgroundColor: colors.lime,
-                    opacity: (pressed || busy || !phoneNumber) ? 0.85 : 1,
+                    backgroundColor: colors.foreground,
+                    opacity: (pressed || busy || !email || !password || (!isLogin && !acceptTerms)) ? 0.7 : 1,
                   },
                 ]}
               >
-                <Text style={styles.ctaText}>
-                  {busy ? "Sending code..." : "Send Verification Code"}
+                <Text style={[styles.ctaText, { color: colors.background }]}>
+                  {busy ? "Please wait..." : isLogin ? "Log in" : "Sign up"}
                 </Text>
-                {!busy && <Feather name="arrow-right" size={18} color="#0a0a0a" />}
               </Pressable>
+
+              <View style={styles.divider}>
+                <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+                <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>Or {isLogin ? "Login" : "Register"} with</Text>
+                <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+              </View>
+
+              <View style={styles.socialRow}>
+                <Pressable onPress={handleFacebookAuth} style={[styles.socialBtn, { borderColor: colors.border }]}>
+                  <FontAwesome5 name="facebook-f" size={20} color="#1877F2" />
+                </Pressable>
+                <Pressable onPress={handleGoogleAuth} style={[styles.socialBtn, { borderColor: colors.border }]}>
+                  <FontAwesome5 name="google" size={20} color="#DB4437" />
+                </Pressable>
+                <Pressable onPress={handleAppleAuth} style={[styles.socialBtn, { borderColor: colors.border }]}>
+                  <FontAwesome5 name="apple" size={22} color={colors.foreground} />
+                </Pressable>
+              </View>
+
             </View>
           ) : (
+            // PHONE AUTH UI
             <View style={styles.formGroup}>
-              <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Feather name="lock" size={18} color={colors.mutedForeground} style={styles.inputIcon} />
-                <TextInput
-                  placeholder="Enter 6-digit code"
-                  placeholderTextColor={colors.mutedForeground}
-                  value={verificationCode}
-                  onChangeText={setVerificationCode}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  style={[styles.input, { color: colors.foreground }]}
-                />
-              </View>
-              
-              <Pressable
-                onPress={handleVerifyOtp}
-                disabled={busy || verificationCode.length < 6}
-                style={({ pressed }) => [
-                  styles.cta,
-                  {
-                    backgroundColor: colors.lime,
-                    opacity: (pressed || busy || verificationCode.length < 6) ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Text style={styles.ctaText}>
-                  {busy ? "Verifying..." : "Verify & Continue"}
-                </Text>
-                {!busy && <Feather name="check-circle" size={18} color="#0a0a0a" />}
-              </Pressable>
-              
-              <Pressable 
-                onPress={() => setIsOtpSent(false)} 
-                style={{ marginTop: 16, alignSelf: "center" }}
-              >
-                <Text style={{ color: colors.mutedForeground, fontFamily: "Inter_500Medium", fontSize: 13 }}>
-                  Entered wrong number? <Text style={{ color: colors.lime }}>Change</Text>
-                </Text>
-              </Pressable>
+              {!isOtpSent ? (
+                <View style={styles.formGroup}>
+                  <Text style={[styles.label, { color: colors.foreground }]}>Phone Number</Text>
+                  <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                    <Feather name="phone" size={18} color={colors.mutedForeground} style={{ marginRight: 10 }} />
+                    <TextInput
+                      placeholder="+1 123 456 7890"
+                      placeholderTextColor={colors.mutedForeground}
+                      value={phoneNumber}
+                      onChangeText={setPhoneNumber}
+                      keyboardType="phone-pad"
+                      style={[styles.input, { color: colors.foreground }]}
+                    />
+                  </View>
+                  <Pressable
+                    onPress={handleSendOtp}
+                    disabled={busy || !phoneNumber}
+                    style={({ pressed }) => [
+                      styles.cta,
+                      { backgroundColor: colors.foreground, opacity: (pressed || busy || !phoneNumber) ? 0.7 : 1 },
+                    ]}
+                  >
+                    <Text style={[styles.ctaText, { color: colors.background }]}>
+                      {busy ? "Sending..." : "Send Code"}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.formGroup}>
+                  <Text style={[styles.label, { color: colors.foreground }]}>Verification Code</Text>
+                  <View style={[styles.inputContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                    <Feather name="lock" size={18} color={colors.mutedForeground} style={{ marginRight: 10 }} />
+                    <TextInput
+                      placeholder="Enter 6-digit code"
+                      placeholderTextColor={colors.mutedForeground}
+                      value={verificationCode}
+                      onChangeText={setVerificationCode}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      style={[styles.input, { color: colors.foreground }]}
+                    />
+                  </View>
+                  <Pressable
+                    onPress={handleVerifyOtp}
+                    disabled={busy || verificationCode.length < 6}
+                    style={({ pressed }) => [
+                      styles.cta,
+                      { backgroundColor: colors.foreground, opacity: (pressed || busy || verificationCode.length < 6) ? 0.7 : 1 },
+                    ]}
+                  >
+                    <Text style={[styles.ctaText, { color: colors.background }]}>
+                      {busy ? "Verifying..." : "Verify & Log in"}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
           )}
 
-          <View style={styles.divider}>
-            <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-            <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or</Text>
-            <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+          {/* BOTTOM LINKS */}
+          <View style={styles.bottomLinksContainer}>
+            <View style={styles.toggleRow}>
+              <Text style={{ color: colors.mutedForeground, fontFamily: "Inter_500Medium" }}>
+                {isLogin ? "Don't have an account?" : "Already have an account?"}
+              </Text>
+              <Pressable onPress={() => setIsLogin(!isLogin)} style={{ padding: 4 }}>
+                <Text style={{ color: colors.foreground, fontFamily: "Inter_700Bold", textDecorationLine: "underline" }}>
+                  {isLogin ? "Sign up" : "Log in"}
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.extraLinksRow}>
+              <Pressable onPress={() => setAuthMethod(authMethod === "email" ? "phone" : "email")}>
+                <Text style={[styles.linkText, { color: colors.mutedForeground }]}>
+                  {authMethod === "email" ? "Use mobile number" : "Use email instead"}
+                </Text>
+              </Pressable>
+              
+              <Text style={{ color: colors.border }}>•</Text>
+
+              <Pressable onPress={handleGuest}>
+                <Text style={[styles.linkText, { color: colors.mutedForeground }]}>
+                  Continue as guest
+                </Text>
+              </Pressable>
+            </View>
           </View>
-
-          <Pressable
-            onPress={handleSignIn}
-            disabled={busy || authLoading}
-            style={({ pressed }) => [
-              styles.secondaryCta,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                opacity: pressed || busy || authLoading ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Feather name="mail" size={18} color={colors.foreground} />
-            <Text style={[styles.secondaryCtaText, { color: colors.foreground }]}>
-              {authLoading ? "Opening sign-in..." : "Sign in with Email/OIDC"}
-            </Text>
-          </Pressable>
-
-          <View style={[styles.infoCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Feather name="shield" size={14} color={colors.lime} />
-            <Text style={[styles.infoText, { color: colors.mutedForeground }]}>
-              Secure sign-in protected by Firebase Recaptcha.
-            </Text>
-          </View>
-
-          <View style={styles.divider}>
-            <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-            <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or</Text>
-            <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-          </View>
-
-          <Pressable
-            onPress={handleGuest}
-            disabled={busy}
-            style={({ pressed }) => [
-              styles.guestCta,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Feather name="user-x" size={16} color={colors.foreground} />
-            <Text style={[styles.guestCtaText, { color: colors.foreground }]}>
-              Continue as guest
-            </Text>
-            <Text style={[styles.guestHint, { color: colors.mutedForeground }]}>
-              (some features locked 🔒)
-            </Text>
-          </Pressable>
-        </Animated.View>
-
-        <Animated.View entering={FadeInUp.duration(500).delay(400)} style={{ marginTop: 28 }}>
-          <Text style={[styles.tos, { color: colors.mutedForeground }]}>
-            By continuing, you agree to our friendly{" "}
-            <Text style={{ textDecorationLine: "underline" }}>Terms</Text> and{" "}
-            <Text style={{ textDecorationLine: "underline" }}>Privacy</Text>.
-          </Text>
         </Animated.View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  heroOrb: { alignItems: "center", marginBottom: 16 },
-  pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 14,
-    marginBottom: 18,
+  header: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: "rgba(150, 150, 150, 0.1)",
+    alignSelf: "center",
   },
-  pillText: {
-    fontFamily: "Inter_700Bold",
-    fontSize: 12,
-    color: "#0a0a0a",
-    letterSpacing: 0.4,
+  logoText: {
+    fontFamily: "Outfit_400Regular",
+    fontSize: 28,
+    fontStyle: "italic",
+    letterSpacing: -1,
   },
   title: {
-    fontFamily: "Outfit_700Bold",
-    fontSize: 32,
-    letterSpacing: -1.2,
-    lineHeight: 38,
-    textAlign: "center",
-  },
-  subtitle: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    lineHeight: 20,
-    textAlign: "center",
-    marginTop: 12,
-    paddingHorizontal: 8,
+    fontFamily: "Outfit_400Regular",
+    fontSize: 34,
+    letterSpacing: -0.5,
   },
   formGroup: {
-    gap: 16,
+    gap: 20,
+  },
+  label: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 14,
+    marginBottom: 8,
   },
   inputContainer: {
-    height: 60,
-    borderRadius: 20,
+    height: 54,
+    borderRadius: 12,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 18,
-  },
-  inputIcon: {
-    marginRight: 12,
+    paddingHorizontal: 16,
   },
   input: {
     flex: 1,
-    fontFamily: "Inter_500Medium",
+    fontFamily: "Inter_400Regular",
     fontSize: 16,
+    height: "100%",
+  },
+  eyeBtn: {
+    padding: 8,
+  },
+  checkboxRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: -4,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkboxText: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 14,
   },
   cta: {
-    height: 60,
-    borderRadius: 30,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 10,
-    shadowColor: "#c5f44a",
-    shadowOpacity: 0.4,
-    shadowRadius: 15,
-    shadowOffset: { width: 0, height: 4 },
-  },
-  ctaText: {
-    fontFamily: "Outfit_700Bold",
-    fontSize: 17,
-    color: "#0a0a0a",
-    letterSpacing: -0.3,
-  },
-  secondaryCta: {
     height: 56,
     borderRadius: 28,
-    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-    flexDirection: "row",
-    gap: 10,
+    marginTop: 8,
   },
-  secondaryCtaText: {
-    fontFamily: "Outfit_700Bold",
-    fontSize: 15,
-  },
-  infoCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  infoText: {
-    flex: 1,
-    fontFamily: "Inter_500Medium",
-    fontSize: 12,
-    lineHeight: 16,
+  ctaText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 16,
   },
   divider: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    marginVertical: 22,
+    marginVertical: 10,
   },
   dividerLine: { flex: 1, height: 1 },
   dividerText: {
     fontFamily: "Inter_500Medium",
-    fontSize: 12,
-    letterSpacing: 0.4,
+    fontSize: 13,
   },
-  guestCta: {
+  socialRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 16,
+  },
+  socialBtn: {
+    flex: 1,
     height: 56,
-    borderRadius: 28,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  bottomLinksContainer: {
+    marginTop: 40,
+    alignItems: "center",
+    gap: 16,
+  },
+  toggleRow: {
     flexDirection: "row",
-    gap: 8,
-    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
   },
-  guestCtaText: {
-    fontFamily: "Outfit_700Bold",
-    fontSize: 15,
+  extraLinksRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
-  guestHint: {
+  linkText: {
     fontFamily: "Inter_500Medium",
-    fontSize: 12,
-  },
-  tos: {
-    fontFamily: "Inter_500Medium",
-    fontSize: 11,
-    lineHeight: 16,
-    textAlign: "center",
-    paddingHorizontal: 20,
+    fontSize: 13,
+    textDecorationLine: "underline",
   },
 });

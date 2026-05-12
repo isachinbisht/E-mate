@@ -6,17 +6,26 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "emate",
-    "userInterfaceStyle": "dark",
-    "newArchEnabled": true,
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
     "splash": {
       "image": "./assets/images/icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#07050d"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "bundleIdentifier": "com.emate.diratechsolutions",
+      "usesAppleSignIn": true
     },
-    "android": {},
+    "android": {
+      "package": "com.emate.diratechsolutions",
+      "googleServicesFile": "./lib/google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#07050d"
+      }
+    },
     "web": {
       "favicon": "./assets/images/icon.png"
     },
@@ -28,11 +37,18 @@
         }
       ],
       "expo-font",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-apple-authentication",
+      "@react-native-google-signin/google-signin"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "fc1e16d8-8b34-4555-9820-8b4fd5815479"
+      }
     }
   }
 }

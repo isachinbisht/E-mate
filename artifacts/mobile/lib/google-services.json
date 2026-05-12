@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "796959973",
+    "project_id": "e-mate-fa9e3",
+    "storage_bucket": "e-mate-fa9e3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:796959973:android:a8835ca114fab5fb92200c",
+        "android_client_info": {
+          "package_name": "com.emate.diratechsolutions"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVIe63gZa06PicnOPpobq3cWHHE1eN1Xw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

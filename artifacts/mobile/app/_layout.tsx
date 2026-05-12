@@ -61,16 +61,20 @@ function AuthBridge() {
 }
 
 function AuthGate() {
-  const { user, hydrated } = useUser();
-  const segments = useSegments();
-
-  useEffect(() => {
-    if (!hydrated) return;
-    const top = segments[0];
-    const isAuthScreen = top === "login" || top === "onboarding" || top === "welcome";
-    if (!user && !isAuthScreen) {
-      router.replace("/welcome");
-    } else if (user && !user.onboarded && top !== "onboarding") {
+    const { user, hydrated, hasSeenWelcome } = useUser();
+    const segments = useSegments();
+  
+    useEffect(() => {
+      if (!hydrated) return;
+      const top = segments[0];
+      const isAuthScreen = top === "login" || top === "onboarding" || top === "welcome";
+      if (!user && !isAuthScreen) {
+        if (hasSeenWelcome) {
+          router.replace("/login");
+        } else {
+          router.replace("/welcome");
+        }
+      } else if (user && !user.onboarded && top !== "onboarding") {
       router.replace("/onboarding");
     } else if (user && user.onboarded && (top === "login" || top === "onboarding")) {
       router.replace("/");

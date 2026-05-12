@@ -4,6 +4,11 @@ packages:
   - lib/integrations/*
   - scripts
 
+allowBuilds:
+  '@firebase/util': false
+  esbuild: false
+  protobufjs: false
+
 autoInstallPeers: false
 
 catalog:
@@ -29,16 +34,12 @@ catalog:
   vite: ^7.3.2
   zod: ^3.25.76
 
-minimumReleaseAge: 1440
-
-minimumReleaseAgeExclude:
-  - '@replit/*'
-  - stripe-replit-sync
-
 onlyBuiltDependencies:
   - '@swc/core'
+  - '@firebase/util'
   - esbuild
   - msw
+  - protobufjs
   - unrs-resolver
 
 overrides:

@@ -12,12 +12,14 @@ import { NoiseOverlay } from "@/components/NoiseOverlay";
 import { DURATIONS, MODES, generateQuestions } from "@/constants/data";
 import { userPickedSubjects } from "@/constants/catalog";
 import { useMode } from "@/context/ModeContext";
+import { useTheme } from "@/context/ThemeContext";
 import { useUser } from "@/context/UserContext";
 import { useColors } from "@/hooks/useColors";
 
 export default function PaperScreen() {
   const colors = useColors();
   const { mode, setMode } = useMode();
+  const { resolved } = useTheme();
   const { user, isGuest } = useUser();
   const params = useLocalSearchParams<{ promptUpgrade?: string }>();
 
@@ -55,7 +57,11 @@ export default function PaperScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <LinearGradient
-        colors={[modeMeta.glow + "30", "#07050d", "#07050d"]}
+        colors={[
+          modeMeta.glow + (resolved === "dark" ? "30" : "15"),
+          resolved === "dark" ? "#07050d" : "#f8f9fa",
+          resolved === "dark" ? "#07050d" : "#f8f9fa",
+        ]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 0.5 }}
         style={StyleSheet.absoluteFill}

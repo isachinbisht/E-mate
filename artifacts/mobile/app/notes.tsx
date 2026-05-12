@@ -9,11 +9,13 @@ import { NoiseOverlay } from "@/components/NoiseOverlay";
 import { TOPPERS_NOTES } from "@/constants/data";
 import { userPickedSubjects, type SubjectDef } from "@/constants/catalog";
 import { useUser } from "@/context/UserContext";
+import { useTheme } from "@/context/ThemeContext";
 import { useColors } from "@/hooks/useColors";
 
 export default function NotesScreen() {
   const colors = useColors();
   const { user, isGuest } = useUser();
+  const { resolved } = useTheme();
   const [filter, setFilter] = useState<string | null>(null);
 
   const visibleSubjects = useMemo<SubjectDef[]>(() => userPickedSubjects(user), [user]);
@@ -35,7 +37,11 @@ export default function NotesScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <LinearGradient
-        colors={["#1a0a2e", "#07050d", "#07050d"]}
+        colors={[
+          resolved === "dark" ? "#1a0a2e" : "#f5f0fb",
+          resolved === "dark" ? "#07050d" : "#fafafa",
+          resolved === "dark" ? "#07050d" : "#fafafa",
+        ]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 0.5 }}
         style={StyleSheet.absoluteFill}
